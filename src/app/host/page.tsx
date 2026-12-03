@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import type { User } from "@supabase/supabase-js";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
+import { useHostUser } from "@/lib/supabase/use-host-user";
 
 type Workshop = {
   id: string;
@@ -12,92 +14,33 @@ type Workshop = {
   status: "draft" | "live" | "ended";
 };
 
-type Activity = {
-  id: string;
-  order_index: number;
-  type: "rating" | "poll" | "ranking" | "open_text";
-  prompt_text: string;
-  category: "strength" | "weakness" | "blocker";
-  options_json: unknown;
-};
-
-const questionTypes: Activity["type"][] = [
-  "rating",
-  "poll",
-  "ranking",
-  "open_text",
-];
-const categories: Activity["category"][] = [
-  "strength",
-  "weakness",
-  "blocker",
-];
-
 export default function HostPage() {
-  const [user, setUser] = useState<User | null>(null);
-  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const router = useRouter();
+  const { user, isLoading: isAuthLoading } = useHostUser();
   const [authMode, setAuthMode] = useState<"sign_in" | "sign_up">("sign_in");
-  const [authEmail, setAuthEmail] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [authMessage, setAuthMessage] = useState("");
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [workshops, setWorkshops] = useState<Workshop[]>([]);
-  const [selectedWorkshopId, setSelectedWorkshopId] = useState("");
-  const [activities, setActivities] = useState<Activity[]>([]);
+  const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [workshopTitle, setWorkshopTitle] = useState("");
-  const [promptText, setPromptText] = useState("");
-  const [questionType, setQuestionType] =
-    useState<Activity["type"]>("open_text");
-  const [category, setCategory] =
-    useState<Activity["category"]>("weakness");
-  const [optionText, setOptionText] = useState("");
   const [message, setMessage] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
-  const currentUserId = useRef<string | null>(null);
+  const [isCreatingWorkshop, setIsCreatingWorkshop] = useState(false);
+
+  const userId = user?.id;
 
   useEffect(() => {
-    let isMounted = true;
-    const supabase = createSupabaseBrowserClient();
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!isMounted) {
-        return;
-      }
-
-      const nextUser = session?.user ?? null;
-      const nextUserId = nextUser?.id ?? null;
-
-      if (currentUserId.current !== nextUserId) {
-        currentUserId.current = nextUserId;
-        setWorkshops([]);
-        setSelectedWorkshopId("");
-        setActivities([]);
-        setIsLoading(true);
-      }
-
-      setUser(nextUser);
-      setIsAuthLoading(false);
-    });
-
-    return () => {
-      isMounted = false;
-      subscription.unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!user) {
+    if (!userId) {
       return;
     }
 
+    const loadingUserId = userId;
     let isMounted = true;
 
     async function loadWorkshops() {
       try {
-        const supabase = createSupabaseBrowserClient();
-        const { data, error } = await supabase
+        const { data, error } = await createSupabaseBrowserClient()
           .from("sessions")
           .select("id, title, room_code, status")
           .order("created_at", { ascending: false });
@@ -107,19 +50,15 @@ export default function HostPage() {
         }
 
         if (isMounted) {
-          const loadedWorkshops = data as Workshop[];
-          setWorkshops(loadedWorkshops);
-          setSelectedWorkshopId(loadedWorkshops[0]?.id ?? "");
+          setWorkshops(data);
+          setLoadedUserId(loadingUserId);
         }
       } catch (error) {
         if (isMounted) {
           setMessage(
             error instanceof Error ? error.message : "Could not load workshops.",
           );
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
+          setLoadedUserId(loadingUserId);
         }
       }
     }
@@ -129,46 +68,7 @@ export default function HostPage() {
     return () => {
       isMounted = false;
     };
-  }, [user]);
-
-  useEffect(() => {
-    if (!user || !selectedWorkshopId) {
-      return;
-    }
-
-    let isMounted = true;
-
-    async function loadActivities() {
-      try {
-        const supabase = createSupabaseBrowserClient();
-        const { data, error } = await supabase
-          .from("activities")
-          .select("id, order_index, type, prompt_text, category, options_json")
-          .eq("session_id", selectedWorkshopId)
-          .order("order_index", { ascending: true });
-
-        if (error) {
-          throw new Error(getSupabaseErrorMessage(error));
-        }
-
-        if (isMounted) {
-          setActivities(data as Activity[]);
-        }
-      } catch (error) {
-        if (isMounted) {
-          setMessage(
-            error instanceof Error ? error.message : "Could not load questions.",
-          );
-        }
-      }
-    }
-
-    void loadActivities();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [selectedWorkshopId, user]);
+  }, [userId]);
 
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -177,12 +77,12 @@ export default function HostPage() {
 
     try {
       const supabase = createSupabaseBrowserClient();
-      const email = authEmail.trim();
+      const normalizedEmail = email.trim();
 
       if (authMode === "sign_up") {
         const { data, error } = await supabase.auth.signUp({
-          email,
-          password: authPassword,
+          email: normalizedEmail,
+          password,
           options: {
             emailRedirectTo: `${window.location.origin}/host`,
           },
@@ -192,7 +92,7 @@ export default function HostPage() {
           throw error;
         }
 
-        setAuthPassword("");
+        setPassword("");
         if (!data.session) {
           setAuthMessage(
             "Account created. Check your email to confirm it, then sign in.",
@@ -200,15 +100,15 @@ export default function HostPage() {
         }
       } else {
         const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password: authPassword,
+          email: normalizedEmail,
+          password,
         });
 
         if (error) {
           throw error;
         }
 
-        setAuthPassword("");
+        setPassword("");
       }
     } catch (error) {
       setAuthMessage(
@@ -234,102 +134,33 @@ export default function HostPage() {
 
   async function createWorkshop(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setIsSaving(true);
+    setIsCreatingWorkshop(true);
     setMessage("");
 
     try {
-      const supabase = createSupabaseBrowserClient();
-      const { data, error } = await supabase
+      const { data, error } = await createSupabaseBrowserClient()
         .from("sessions")
         .insert({
           title: workshopTitle.trim(),
           room_code: `LD-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
           status: "draft",
         })
-        .select("id, title, room_code, status")
+        .select("id")
         .single();
 
       if (error) {
         throw new Error(getSupabaseErrorMessage(error));
       }
 
-      const workshop = data as Workshop;
-      setWorkshops((current) => [workshop, ...current]);
-      setActivities([]);
-      setSelectedWorkshopId(workshop.id);
-      setWorkshopTitle("");
-      setMessage(`Workshop created. Room code: ${workshop.room_code}`);
+      router.push(`/host/${data.id}`);
     } catch (error) {
       setMessage(
         error instanceof Error ? error.message : "Could not create workshop.",
       );
     } finally {
-      setIsSaving(false);
+      setIsCreatingWorkshop(false);
     }
   }
-
-  async function createQuestion(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    const options = optionText
-      .split(/\r?\n/)
-      .map((option) => option.trim())
-      .filter(Boolean);
-
-    if (
-      (questionType === "poll" || questionType === "ranking") &&
-      options.length < 2
-    ) {
-      setMessage("Add at least two answer options, one per line.");
-      return;
-    }
-
-    setIsSaving(true);
-    setMessage("");
-
-    try {
-      const supabase = createSupabaseBrowserClient();
-      const optionsJson =
-        questionType === "rating"
-          ? { min: 1, max: 5 }
-          : questionType === "poll" || questionType === "ranking"
-            ? options
-            : [];
-
-      const { data, error } = await supabase
-        .from("activities")
-        .insert({
-          session_id: selectedWorkshopId,
-          order_index: activities.length + 1,
-          type: questionType,
-          prompt_text: promptText.trim(),
-          category,
-          options_json: optionsJson,
-        })
-        .select("id, order_index, type, prompt_text, category, options_json")
-        .single();
-
-      if (error) {
-        throw new Error(getSupabaseErrorMessage(error));
-      }
-
-      setActivities((current) => [...current, data as Activity]);
-      setPromptText("");
-      setOptionText("");
-      setMessage("Question added to the workshop.");
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Could not save the question.",
-      );
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  const selectedWorkshop = workshops.find(
-    (workshop) => workshop.id === selectedWorkshopId,
-  );
-  const needsOptions = questionType === "poll" || questionType === "ranking";
 
   if (isAuthLoading) {
     return (
@@ -350,7 +181,7 @@ export default function HostPage() {
             {authMode === "sign_in" ? "Host sign in" : "Create a host account"}
           </h1>
           <p className="mt-3 text-gray-600">
-            Sign in to prepare workshops and manage your questions.
+            Sign in to prepare and manage your workshops.
           </p>
         </header>
 
@@ -364,10 +195,10 @@ export default function HostPage() {
               autoComplete="email"
               className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
               id="host-email"
-              onChange={(event) => setAuthEmail(event.target.value)}
+              onChange={(event) => setEmail(event.target.value)}
               required
               type="email"
-              value={authEmail}
+              value={email}
             />
           </label>
           <label className="flex flex-col gap-2 text-sm font-medium" htmlFor="host-password">
@@ -379,10 +210,10 @@ export default function HostPage() {
               className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
               id="host-password"
               minLength={8}
-              onChange={(event) => setAuthPassword(event.target.value)}
+              onChange={(event) => setPassword(event.target.value)}
               required
               type="password"
-              value={authPassword}
+              value={password}
             />
           </label>
           <button
@@ -420,6 +251,10 @@ export default function HostPage() {
     );
   }
 
+  const isLoadingWorkshops = loadedUserId !== user.id;
+  const visibleWorkshops =
+    loadedUserId === user.id ? workshops : [];
+
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-4xl flex-col gap-8 px-6 py-12">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -427,9 +262,9 @@ export default function HostPage() {
           <p className="text-sm font-semibold uppercase tracking-wide text-blue-700">
             Lead+D Lab · Host workspace
           </p>
-          <h1 className="mt-2 text-3xl font-bold">Build your workshop</h1>
+          <h1 className="mt-2 text-3xl font-bold">Your workshops</h1>
           <p className="mt-3 text-gray-600">
-            Create a workshop, then add the questions you want managers to answer.
+            Create a workshop or open one to prepare its activities.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -444,171 +279,62 @@ export default function HostPage() {
         </div>
       </header>
 
-      <section className="grid gap-8 md:grid-cols-2">
-        <form
-          className="flex flex-col gap-4 rounded-lg border border-gray-200 p-5"
-          onSubmit={createWorkshop}
+      <form
+        className="flex flex-col gap-4 rounded-lg border border-gray-200 p-5 sm:flex-row sm:items-end"
+        onSubmit={createWorkshop}
+      >
+        <label className="flex flex-1 flex-col gap-2 text-sm font-medium" htmlFor="workshop-title">
+          Create a new workshop
+          <input
+            className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900 placeholder:text-gray-500"
+            id="workshop-title"
+            maxLength={120}
+            onChange={(event) => setWorkshopTitle(event.target.value)}
+            placeholder="First-Time Manager Lab"
+            required
+            value={workshopTitle}
+          />
+        </label>
+        <button
+          className="w-fit rounded-md bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-60"
+          disabled={isCreatingWorkshop}
+          type="submit"
         >
-          <h2 className="text-xl font-semibold">Workshop</h2>
-          <label className="flex flex-col gap-2 text-sm font-medium" htmlFor="workshop-title">
-            Create a new workshop
-            <input
-              className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900 placeholder:text-gray-500"
-              id="workshop-title"
-              maxLength={120}
-              onChange={(event) => setWorkshopTitle(event.target.value)}
-              placeholder="First-Time Manager Lab"
-              required
-              value={workshopTitle}
-            />
-          </label>
-          <button
-            className="w-fit rounded-md bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-60"
-            disabled={isSaving}
-            type="submit"
-          >
-            Create workshop
-          </button>
+          {isCreatingWorkshop ? "Creating..." : "Create workshop"}
+        </button>
+      </form>
 
-          <label className="flex flex-col gap-2 text-sm font-medium" htmlFor="workshop-select">
-            Or select an existing workshop
-            <select
-              className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
-              disabled={isLoading || workshops.length === 0}
-              id="workshop-select"
-              onChange={(event) => {
-                setActivities([]);
-                setSelectedWorkshopId(event.target.value);
-              }}
-              value={selectedWorkshopId}
-            >
-              {workshops.length === 0 ? (
-                <option value="">No workshops yet</option>
-              ) : (
-                workshops.map((workshop) => (
-                  <option key={workshop.id} value={workshop.id}>
-                    {workshop.title} · {workshop.room_code}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
-
-          {selectedWorkshop && (
-            <p className="text-sm text-gray-600">
-              Room code: <strong>{selectedWorkshop.room_code}</strong> ·{" "}
-              {selectedWorkshop.status}
-            </p>
-          )}
-        </form>
-
-        <form
-          className="flex flex-col gap-4 rounded-lg border border-gray-200 p-5"
-          onSubmit={createQuestion}
-        >
-          <h2 className="text-xl font-semibold">Add a question</h2>
-          <label className="flex flex-col gap-2 text-sm font-medium" htmlFor="prompt">
-            Question prompt
-            <textarea
-              className="min-h-24 rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900 placeholder:text-gray-500"
-              id="prompt"
-              maxLength={1000}
-              onChange={(event) => setPromptText(event.target.value)}
-              placeholder="What feels hardest about leading your team?"
-              required
-              value={promptText}
-            />
-          </label>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="flex flex-col gap-2 text-sm font-medium" htmlFor="question-type">
-              Response type
-              <select
-                className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
-                id="question-type"
-                onChange={(event) =>
-                  setQuestionType(event.target.value as Activity["type"])
-                }
-                value={questionType}
-              >
-                {questionTypes.map((type) => (
-                  <option key={type} value={type}>
-                    {type.replace("_", " ")}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-2 text-sm font-medium" htmlFor="category">
-              Insight category
-              <select
-                className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
-                id="category"
-                onChange={(event) =>
-                  setCategory(event.target.value as Activity["category"])
-                }
-                value={category}
-              >
-                {categories.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {needsOptions && (
-            <label className="flex flex-col gap-2 text-sm font-medium" htmlFor="options">
-              Answer options (one per line)
-              <textarea
-                className="min-h-24 rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900 placeholder:text-gray-500"
-                id="options"
-                onChange={(event) => setOptionText(event.target.value)}
-                placeholder={"Unclear priorities\nToo little time\nNot enough support"}
-                required
-                value={optionText}
-              />
-            </label>
-          )}
-          {questionType === "rating" && (
-            <p className="text-sm text-gray-600">
-              Rating questions use a 1–5 scale.
-            </p>
-          )}
-          <button
-            className="w-fit rounded-md bg-blue-700 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
-            disabled={!selectedWorkshopId || isSaving}
-            type="submit"
-          >
-            Add question
-          </button>
-        </form>
-      </section>
-
-      <section aria-labelledby="questions-heading">
-        <h2 className="text-xl font-semibold" id="questions-heading">
-          Questions in this workshop
+      <section aria-labelledby="workshops-heading">
+        <h2 className="text-xl font-semibold" id="workshops-heading">
+          Choose a workshop
         </h2>
-        {activities.length === 0 ? (
+        {isLoadingWorkshops ? (
+          <p className="mt-3 text-gray-600">Loading your workshops...</p>
+        ) : visibleWorkshops.length === 0 ? (
           <p className="mt-3 text-gray-600">
-            {isLoading
-              ? "Loading workshops..."
-              : "No questions yet. Add the first question above."}
+            No workshops yet. Create one above to start preparing activities.
           </p>
         ) : (
-          <ol className="mt-4 flex flex-col gap-3">
-            {activities.map((activity) => (
-              <li
-                className="rounded-lg border border-gray-200 p-4"
-                key={activity.id}
-              >
-                <p className="font-medium">
-                  {activity.order_index}. {activity.prompt_text}
-                </p>
-                <p className="mt-1 text-sm capitalize text-gray-600">
-                  {activity.type.replace("_", " ")} · {activity.category}
-                </p>
+          <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+            {visibleWorkshops.map((workshop) => (
+              <li key={workshop.id}>
+                <Link
+                  className="block rounded-lg border border-gray-200 p-5 transition hover:border-blue-500 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700"
+                  href={`/host/${workshop.id}`}
+                >
+                  <span className="block text-lg font-semibold">
+                    {workshop.title}
+                  </span>
+                  <span className="mt-2 block text-sm text-gray-600">
+                    Room code: {workshop.room_code}
+                  </span>
+                  <span className="mt-1 block text-sm capitalize text-gray-600">
+                    {workshop.status} · Manage activities →
+                  </span>
+                </Link>
               </li>
             ))}
-          </ol>
+          </ul>
         )}
       </section>
 

@@ -17,5 +17,12 @@ export function getSupabaseErrorMessage(error: {
     return "Host access was denied. Run supabase/migrations/002_host_auth.sql in the Supabase SQL Editor, then sign in again.";
   }
 
+  if (
+    error.code === "PGRST202" &&
+    /reorder_activities/i.test(error.message)
+  ) {
+    return "Question ordering is not installed yet. Run supabase/migrations/003_activity_ordering.sql in the Supabase SQL Editor, then try again.";
+  }
+
   return error.message;
 }
