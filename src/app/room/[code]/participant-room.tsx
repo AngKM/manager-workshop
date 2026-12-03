@@ -791,7 +791,7 @@ export default function ParticipantRoom({
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm font-semibold">Questions</p>
             <p className="text-xs text-gray-600">
-              Green: answered · Red: not answered · Yellow border: selected
+              Green: answered · Gray: selected unanswered · Red: other unanswered · Yellow border: selected
             </p>
           </div>
           <div className="mt-2 flex gap-2 overflow-x-auto py-1">
@@ -811,7 +811,7 @@ export default function ParticipantRoom({
                   ? `bg-green-100 text-green-900 ${
                       isSelected ? "border-yellow-500" : "border-green-600"
                     }`
-                  : `bg-red-100 text-red-900 ${
+                  : `${isSelected ? "bg-gray-100 text-gray-900" : "bg-red-100 text-red-900"} ${
                       isSelected ? "border-yellow-500" : "border-red-600"
                     }`;
 

@@ -666,7 +666,7 @@ test("anonymous participants join by code and answer activities when started", a
     const firstQuestionTab = participantPage.getByRole("button", {
       name: "Question 1, not answered, selected",
     });
-    await expect(firstQuestionTab).toHaveClass(/bg-red-100/);
+    await expect(firstQuestionTab).toHaveClass(/bg-gray-100/);
     await expect(firstQuestionTab).toHaveClass(/border-yellow-500/);
     await expect(
       participantPage.getByRole("button", { name: "Submit response" }),
@@ -767,7 +767,14 @@ test("anonymous participants join by code and answer activities when started", a
       text: "Give managers more coaching time.",
     });
 
+    const endRoomDialogPromise = page.waitForEvent("dialog").then(async (dialog) => {
+      expect(dialog.message()).toBe(
+        "Participants will no longer be able to submit or modify responses. Are you sure you want to proceed?",
+      );
+      await dialog.accept();
+    });
     await page.getByRole("button", { name: "End room" }).click();
+    await endRoomDialogPromise;
     await expect(
       participantPage.getByRole("heading", {
         name: "This workshop has ended",
@@ -968,6 +975,7 @@ test("self-paced workshop participants can answer questions in any order", async
   await page.getByRole("link", { name: "← All workshops" }).click();
   await page.getByRole("button", { name: "Start room" }).click();
   await expect(page.getByText("All questions are open")).toBeVisible();
+  await expect(page.getByRole("button", { name: "End room" })).toBeVisible();
 
   const participantContext = await browser.newContext();
   try {

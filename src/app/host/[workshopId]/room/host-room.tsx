@@ -243,6 +243,14 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
   }
 
   async function endRoom() {
+    if (
+      !window.confirm(
+        "Participants will no longer be able to submit or modify responses. Are you sure you want to proceed?",
+      )
+    ) {
+      return;
+    }
+
     setIsActionPending(true);
     setMessage("");
 
@@ -457,17 +465,9 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
                   All questions are complete.
                 </p>
               )}
-              <button
-                className="rounded-md border border-red-300 px-4 py-3 font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-                disabled={isActionPending}
-                onClick={() => void endRoom()}
-                type="button"
-              >
-                {isActionPending ? "Working..." : "End room"}
-              </button>
             </div>
             <footer className="fixed inset-x-0 bottom-0 z-10 border-t border-gray-200 bg-white/95 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur">
-              <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-5 py-3 sm:px-8">
+              <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-4 px-5 py-3 sm:px-8">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase tracking-wide text-gray-600">
                     Room code
@@ -502,6 +502,14 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
                     value={joinUrl}
                   />
                 )}
+                <button
+                  className="rounded-md border border-red-300 px-4 py-3 font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={isActionPending}
+                  onClick={() => void endRoom()}
+                  type="button"
+                >
+                  {isActionPending ? "Working..." : "End room"}
+                </button>
               </div>
             </footer>
           </>
