@@ -46,15 +46,6 @@ export default function Home() {
           </Link>
         </div>
       </div>
-
-      <footer className="mx-auto w-full max-w-2xl py-6">
-        <Link
-          className="text-xs text-faint hover:text-muted"
-          href="/supabase-check"
-        >
-          Check database connection
-        </Link>
-      </footer>
     </main>
   );
 }
