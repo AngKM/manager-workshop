@@ -18,8 +18,8 @@ export default function WorkshopDashboardPage({
   return (
     <Suspense
       fallback={
-        <main className="mx-auto flex min-h-screen w-full max-w-5xl items-center px-6 py-12">
-          <p>Loading analysis dashboard...</p>
+        <main className="flex min-h-screen items-center justify-center px-6">
+          <p className="text-sm text-muted">Loading analysis dashboard...</p>
         </main>
       }
     >

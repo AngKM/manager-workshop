@@ -15,6 +15,12 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/supabase/database.types";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
 import { useHostUser } from "@/lib/supabase/use-host-user";
+import {
+  CenteredMessage,
+  HostCanvas,
+  HostTopBar,
+  StatusBadge,
+} from "@/components/ui/host-shell";
 
 type QuestionMode = "host_paced" | "self_paced";
 
@@ -327,28 +333,20 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
     isLoading ||
     loadedForKey !== `${user?.id ?? ""}:${workshopId}`
   ) {
-    return (
-      <main className="mx-auto flex min-h-screen w-full max-w-4xl items-center px-6 py-12">
-        <p>Loading participant room...</p>
-      </main>
-    );
+    return <CenteredMessage>Loading participant room...</CenteredMessage>;
   }
 
   if (!user) {
-    return (
-      <main className="mx-auto flex min-h-screen w-full max-w-4xl items-center px-6 py-12">
-        <p>Returning to host sign in...</p>
-      </main>
-    );
+    return <CenteredMessage>Returning to host sign in...</CenteredMessage>;
   }
 
   if (!workshop) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-4xl flex-col gap-5 px-6 py-12">
-        <Link className="font-semibold text-blue-700" href="/host">
+      <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-4 bg-canvas px-6 py-12">
+        <Link className="link text-sm" href="/host">
           ← All workshops
         </Link>
-        <p aria-live="polite" className="rounded-md bg-gray-100 p-4">
+        <p aria-live="polite" className="notice notice-error">
           {message || "Workshop not found or you do not have access."}
         </p>
       </main>
@@ -386,278 +384,308 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
     }
   }
 
+  const participantLabel =
+    participantCountError ||
+    (participantCount === null
+      ? "Loading participant count..."
+      : `${participantCount} ${participantCount === 1 ? "person" : "people"} joined`);
+
   return (
-    <main
-      className={`mx-auto flex min-h-screen w-full max-w-4xl flex-col gap-6 px-5 py-6 sm:px-8 sm:py-10 ${
-        currentActivity ? "pb-48" : ""
-      }`}
-      style={
-        currentActivity && footerHeight > 0
-          ? { paddingBottom: footerHeight + 32 }
-          : undefined
-      }
-    >
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <Link className="text-sm font-semibold text-blue-700" href="/host">
-            ← All workshops
-          </Link>
-          <p className="mt-4 text-sm font-semibold uppercase tracking-wide text-blue-700">
-            Host room
-          </p>
-          <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
-            {workshop.title}
-          </h1>
-          {!isWaitingRoom && (
-            <>
-              <Link
-                className="mt-2 inline-block text-sm font-semibold text-blue-800 underline"
-                href={`/host/${workshopId}`}
-              >
+    <HostCanvas>
+      <HostTopBar
+        actions={
+          !isWaitingRoom && (
+            <div className="hidden items-center gap-1 sm:flex">
+              <Link className="btn btn-ghost btn-sm" href={`/host/${workshopId}`}>
                 Edit activities
               </Link>
               <Link
-                className="ml-4 mt-2 inline-block text-sm font-semibold text-blue-800 underline"
+                className="btn btn-ghost btn-sm"
                 href={`/host/${workshopId}/dashboard`}
               >
                 Analysis dashboard
               </Link>
-            </>
-          )}
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="hidden text-sm text-gray-600 sm:inline">
-            {user.email}
-          </span>
-          <button
-            className="rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold"
-            onClick={() => void signOut()}
-            type="button"
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
+            </div>
+          )
+        }
+        crumbs={[
+          { label: "← All workshops", href: "/host" },
+          { label: workshop.title },
+        ]}
+        email={user.email}
+        onSignOut={() => void signOut()}
+      />
 
-      {message && (
-        <p
-          aria-live="polite"
-          className="break-words rounded-md bg-gray-100 p-3 text-sm"
-        >
-          {message}
-        </p>
-      )}
+      <main
+        className={`mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6 ${
+          currentActivity ? "pb-48" : ""
+        }`}
+        style={
+          currentActivity && footerHeight > 0
+            ? { paddingBottom: footerHeight + 32 }
+            : undefined
+        }
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {workshop.title}
+          </h1>
+          <StatusBadge status={workshop.status} />
+        </div>
 
-      {workshop.status === "live" ? (
-        currentActivity ? (
-          <>
-            <section className="flex flex-col gap-5">
-              <div>
-                <p className="text-sm font-semibold uppercase tracking-wide text-blue-700">
-                  {activeQuestionMode === "self_paced"
-                    ? "All questions are open"
-                    : `Question ${currentActivity.order_index} of ${activities.length}`}
-                </p>
-                <p className="mt-2 text-gray-700">
-                  {participantCountError ||
-                    (participantCount === null
-                      ? "Loading participant count..."
-                      : `${participantCount} ${
-                          participantCount === 1 ? "person" : "people"
-                        } joined`)}
-                </p>
-              </div>
-              {activeQuestionMode === "self_paced" ? (
-                activities.map((activity) => (
+        {message && (
+          <p aria-live="polite" className="notice">
+            {message}
+          </p>
+        )}
+
+        {workshop.status === "live" ? (
+          currentActivity ? (
+            <>
+              <section className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium text-ink">
+                      {activeQuestionMode === "self_paced"
+                        ? "All questions are open"
+                        : `Question ${currentActivity.order_index} of ${activities.length}`}
+                    </p>
+                    <p className="num mt-0.5 flex items-center gap-2 text-sm text-muted">
+                      <span className="live-dot" />
+                      {participantLabel}
+                    </p>
+                  </div>
+                  {activeQuestionMode === "host_paced" && (
+                    <ol
+                      aria-label="Question progress"
+                      className="flex items-center gap-1"
+                    >
+                      {activities.map((activity, index) => (
+                        <li
+                          aria-label={`Question ${index + 1}${
+                            index < currentActivityIndex
+                              ? ", done"
+                              : index === currentActivityIndex
+                                ? ", current"
+                                : ""
+                          }`}
+                          className={`h-1.5 w-6 rounded-full ${
+                            index < currentActivityIndex
+                              ? "bg-ink/40"
+                              : index === currentActivityIndex
+                                ? "bg-ink"
+                                : "bg-line-strong/60"
+                          }`}
+                          key={activity.id}
+                        />
+                      ))}
+                    </ol>
+                  )}
+                </div>
+                {activeQuestionMode === "self_paced" ? (
+                  <div className="grid gap-3 lg:grid-cols-2">
+                    {activities.map((activity) => (
+                      <div
+                        className={
+                          activity.type === "open_text" ? "lg:col-span-2" : ""
+                        }
+                        key={activity.id}
+                      >
+                        <ActivityResponseSummary
+                          activity={activity}
+                          responses={responses.filter(
+                            (response) => response.activity_id === activity.id,
+                          )}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
                   <ActivityResponseSummary
-                    activity={activity}
-                    key={activity.id}
-                    responses={responses.filter(
-                      (response) => response.activity_id === activity.id,
-                    )}
+                    activity={currentActivity}
+                    responses={currentActivityResponses}
                   />
-                ))
-              ) : (
-                <ActivityResponseSummary
-                  activity={currentActivity}
-                  responses={currentActivityResponses}
-                />
-              )}
-            </section>
-            <footer
-              className="fixed inset-x-0 bottom-0 z-10 border-t border-gray-200 bg-white/95 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur"
-              ref={footerRef}
+                )}
+              </section>
+              <footer
+                className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-surface/90 backdrop-blur"
+                ref={footerRef}
+              >
+                <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-6">
+                  {joinUrl && (
+                    <QRCodeSVG
+                      className="hidden shrink-0 rounded-md border border-line bg-white p-1 sm:block"
+                      includeMargin={false}
+                      size={64}
+                      title="Scan to join the workshop"
+                      value={joinUrl}
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs text-muted">Room code</p>
+                    <p className="font-mono text-2xl font-medium tracking-[0.14em] text-ink">
+                      {workshop.room_code}
+                    </p>
+                    {joinUrl && (
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <a
+                          className="max-w-full truncate text-xs text-muted hover:text-ink"
+                          href={joinUrl}
+                        >
+                          {joinUrl}
+                        </a>
+                        <button
+                          className="link text-xs"
+                          onClick={() => void copyJoinLink()}
+                          type="button"
+                        >
+                          Copy join link
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeQuestionMode === "self_paced" ? (
+                      <p className="max-w-56 text-sm text-muted">
+                        Participants can answer questions in any order.
+                      </p>
+                    ) : nextActivity ? (
+                      <button
+                        className="btn btn-dark btn-lg"
+                        disabled={isActionPending}
+                        onClick={() => void startActivity(nextActivity.id)}
+                        type="button"
+                      >
+                        {isActionPending ? "Starting..." : "Next question"}
+                      </button>
+                    ) : (
+                      <p className="text-sm text-muted">
+                        All questions are complete.
+                      </p>
+                    )}
+                    <button
+                      className="btn btn-danger btn-lg"
+                      disabled={isActionPending}
+                      onClick={() => void endRoom()}
+                      type="button"
+                    >
+                      {isActionPending ? "Working..." : "End room"}
+                    </button>
+                  </div>
+                </div>
+              </footer>
+            </>
+          ) : (
+            <section
+              aria-labelledby="room-status-heading"
+              className="panel overflow-hidden"
             >
-              <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-4 px-5 py-3 sm:px-8">
+              <div className="grid gap-10 p-6 sm:p-10 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-600">
-                    Room code
+                  <h2
+                    className="text-lg font-semibold"
+                    id="room-status-heading"
+                  >
+                    Waiting room
+                  </h2>
+                  <p className="mt-1 max-w-md text-sm leading-relaxed text-muted">
+                    To join this room, scan the QR code, or join the link below,
+                    or enter the JOIN CODE inside the main page.
                   </p>
-                  <p className="text-3xl font-bold tracking-[0.16em] text-blue-950">
+                  <p className="mt-8 text-xs text-muted">Join code</p>
+                  <p className="mt-1 font-mono text-5xl font-medium tracking-[0.16em] text-ink sm:text-7xl">
                     {workshop.room_code}
                   </p>
                   {joinUrl && (
-                    <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-2">
-                      <a
-                        className="max-w-full break-all text-sm font-semibold text-blue-800 underline"
-                        href={joinUrl}
-                      >
-                        {joinUrl}
-                      </a>
+                    <a
+                      className="mt-3 block max-w-full break-all text-sm text-muted hover:text-ink"
+                      href={joinUrl}
+                    >
+                      {joinUrl}
+                    </a>
+                  )}
+                  <div className="mt-6 flex flex-wrap items-center gap-4">
+                    <p
+                      aria-live="polite"
+                      className="num flex items-center gap-2 text-sm font-medium"
+                    >
+                      <span className="live-dot" />
+                      {participantLabel}
+                    </p>
+                    {joinUrl && (
                       <button
-                        className="text-sm font-semibold text-blue-800 underline"
+                        className="btn btn-secondary btn-sm"
                         onClick={() => void copyJoinLink()}
                         type="button"
                       >
                         Copy join link
                       </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
                 {joinUrl && (
                   <QRCodeSVG
-                    className="hidden shrink-0 rounded border border-gray-200 bg-white p-1 sm:block"
-                    includeMargin
-                    size={88}
+                    className="justify-self-center rounded-xl border border-line bg-white p-3"
+                    includeMargin={false}
+                    size={208}
                     title="Scan to join the workshop"
                     value={joinUrl}
                   />
                 )}
-                <div className="flex flex-wrap items-center gap-3">
-                  {activeQuestionMode === "self_paced" ? (
-                    <p className="max-w-48 text-sm font-semibold text-gray-700">
-                      Participants can answer questions in any order.
-                    </p>
-                  ) : nextActivity ? (
-                    <button
-                      className="rounded-md bg-blue-700 px-5 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
-                      disabled={isActionPending}
-                      onClick={() => void startActivity(nextActivity.id)}
-                      type="button"
-                    >
-                      {isActionPending ? "Starting..." : "Next question"}
-                    </button>
-                  ) : (
-                    <p className="text-sm font-semibold text-gray-700">
-                      All questions are complete.
-                    </p>
-                  )}
-                  <button
-                    className="rounded-md border border-red-300 px-4 py-3 font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={isActionPending}
-                    onClick={() => void endRoom()}
-                    type="button"
-                  >
-                    {isActionPending ? "Working..." : "End room"}
-                  </button>
-                </div>
               </div>
-            </footer>
-          </>
-        ) : (
-          <section
-            aria-labelledby="room-status-heading"
-            className="rounded-2xl border border-blue-200 bg-blue-50 p-5 sm:p-8"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-8">
-              <div className="min-w-0 flex-1">
-                <h2
-                  className="text-xl font-bold sm:text-2xl"
-                  id="room-status-heading"
-                >
-                  Waiting room
-                </h2>
-                <p className="mt-2 max-w-xl text-gray-700">
-                  To join this room, scan the QR code, or join the link below,
-                  or enter the JOIN CODE inside the main page.
-                </p>
-                <p className="mt-6 text-sm font-semibold text-gray-700">
-                  Join code
-                </p>
-                <p className="mt-1 text-5xl font-bold tracking-[0.2em] text-blue-950">
-                  {workshop.room_code}
-                </p>
-                {joinUrl && (
-                  <a
-                    className="mt-1 block max-w-full break-all font-semibold text-blue-800 underline"
-                    href={joinUrl}
-                  >
-                    {joinUrl}
-                  </a>
-                )}
-                <p aria-live="polite" className="mt-4 font-semibold">
-                  {participantCountError ||
-                    (participantCount === null
-                      ? "Loading participant count..."
-                      : `${participantCount} ${
-                          participantCount === 1 ? "person" : "people"
-                        } joined`)}
-                </p>
-                {joinUrl && (
-                  <button
-                    className="mt-3 rounded-md border border-blue-300 bg-white px-4 py-2 font-semibold text-blue-800 hover:bg-blue-100"
-                    onClick={() => void copyJoinLink()}
-                    type="button"
-                  >
-                    Copy join link
-                  </button>
-                )}
-              </div>
-              {joinUrl && (
-                <QRCodeSVG
-                  className="rounded-md border border-gray-200 bg-white p-2"
-                  includeMargin
-                  size={192}
-                  title="Scan to join the workshop"
-                  value={joinUrl}
-                />
-              )}
-            </div>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-blue-200 pt-5">
-              {nextActivity ? (
+              <div className="flex flex-wrap items-center gap-3 border-t border-line bg-canvas/60 px-6 py-4 sm:px-10">
+                {nextActivity ? (
+                  <button
+                    className="btn btn-dark btn-lg"
+                    disabled={isActionPending}
+                    onClick={() => void startActivity(nextActivity.id)}
+                    type="button"
+                  >
+                    {isActionPending ? "Starting..." : "Start first activity"}
+                  </button>
+                ) : (
+                  <p className="mr-auto text-sm text-muted">
+                    Add questions before starting.
+                  </p>
+                )}
                 <button
-                  className="rounded-md bg-blue-700 px-5 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                  className="btn btn-danger btn-lg"
                   disabled={isActionPending}
-                  onClick={() => void startActivity(nextActivity.id)}
+                  onClick={() => void endRoom()}
                   type="button"
                 >
-                  {isActionPending ? "Starting..." : "Start first activity"}
+                  {isActionPending ? "Working..." : "End room"}
                 </button>
-              ) : (
-                <p className="mr-auto text-sm font-semibold text-gray-700">
-                  Add questions before starting.
-                </p>
+              </div>
+            </section>
+          )
+        ) : (
+          <section className="panel px-6 py-14 text-center">
+            <h2 className="text-lg font-semibold">
+              {workshop.status === "ended" ? "Room ended" : "Room not started"}
+            </h2>
+            <p className="mx-auto mt-1 max-w-md text-sm text-muted">
+              {workshop.status === "ended"
+                ? "Participants can no longer join. Their responses are saved with this room."
+                : "Start a room from the host home page when you’re ready."}
+            </p>
+            <div className="mt-6 flex flex-wrap justify-center gap-2">
+              {workshop.status === "ended" && (
+                <Link
+                  className="btn btn-dark"
+                  href={`/host/${workshopId}/dashboard`}
+                >
+                  View results and AI summary
+                </Link>
               )}
-              <button
-                className="rounded-md border border-red-300 px-4 py-3 font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-                disabled={isActionPending}
-                onClick={() => void endRoom()}
-                type="button"
-              >
-                {isActionPending ? "Working..." : "End room"}
-              </button>
+              <Link className="btn btn-secondary" href="/host">
+                Return to host home
+              </Link>
             </div>
           </section>
-        )
-      ) : (
-        <section className="rounded-2xl border border-gray-200 bg-gray-50 p-6 sm:p-8">
-          <h2 className="text-xl font-bold">
-            {workshop.status === "ended" ? "Room ended" : "Room not started"}
-          </h2>
-          <p className="mt-2 text-gray-700">
-            {workshop.status === "ended"
-              ? "Participants can no longer join. Their responses are saved with this room."
-              : "Start a room from the host home page when you’re ready."}
-          </p>
-          <Link
-            className="mt-5 inline-block rounded-md bg-blue-700 px-4 py-2 font-semibold text-white"
-            href="/host"
-          >
-            Return to host home
-          </Link>
-        </section>
-      )}
-    </main>
+        )}
+      </main>
+    </HostCanvas>
   );
 }

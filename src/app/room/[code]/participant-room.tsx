@@ -375,28 +375,29 @@ function ParticipantActivityForm({
   }
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-5 sm:p-7">
-      <p className="text-sm font-semibold text-blue-700">
-        Question {activity.order_index}
-      </p>
-      <h2 className="mt-2 text-xl font-bold sm:text-2xl">
+    <section aria-labelledby={`question-${activity.id}`} className="flex flex-col">
+      <p className="num text-sm text-muted">Question {activity.order_index}</p>
+      <h2
+        className="mt-2 text-[1.625rem] font-semibold leading-[1.2] tracking-tight sm:text-3xl"
+        id={`question-${activity.id}`}
+      >
         {activity.prompt_text}
       </h2>
 
-      <div className="mt-6 flex flex-col gap-5">
+      <div className="mt-8 flex flex-col gap-5">
         {activity.type === "rating" ? (
           <fieldset>
-            <legend className="mb-3 text-sm font-medium">
+            <legend className="mb-4 text-sm text-muted">
               Choose a rating from 1 to 5
             </legend>
-            <div className="flex justify-between gap-2">
+            <div className="grid grid-cols-5 gap-2 sm:gap-3">
               {[1, 2, 3, 4, 5].map((value) => (
                 <button
                   aria-pressed={rating === value}
-                  className={`flex size-12 items-center justify-center rounded-full border text-lg font-semibold ${
+                  className={`num flex aspect-square items-center justify-center rounded-2xl border text-xl font-medium transition-colors sm:text-2xl ${
                     rating === value
-                      ? "border-blue-700 bg-blue-700 text-white"
-                      : "border-gray-300 bg-white text-gray-900"
+                      ? "border-ink bg-ink text-white"
+                      : "border-line-strong bg-surface text-ink hover:border-ink/40"
                   }`}
                   key={value}
                   onClick={() => {
@@ -409,20 +410,26 @@ function ParticipantActivityForm({
                 </button>
               ))}
             </div>
+            <div className="mt-2 flex justify-between text-xs text-faint">
+              <span>Low</span>
+              <span>High</span>
+            </div>
           </fieldset>
         ) : activity.type === "poll" ? (
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 text-sm font-medium">
-              Select one answer
-            </legend>
+          <fieldset className="flex flex-col gap-2.5">
+            <legend className="mb-4 text-sm text-muted">Select one answer</legend>
             {options.map((option, index) => (
               <label
-                className="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-300 p-3"
+                className={`flex min-h-14 cursor-pointer items-center gap-3.5 rounded-2xl border px-4 py-3 text-[15px] transition-colors ${
+                  selectedChoice === option
+                    ? "border-ink bg-canvas"
+                    : "border-line-strong hover:border-ink/40"
+                }`}
                 key={`${activity.id}-${index}`}
               >
                 <input
                   checked={selectedChoice === option}
-                  className="size-4 accent-blue-700"
+                  className="size-[18px] shrink-0 accent-[var(--ink)]"
                   name="poll-choice"
                   onChange={() => {
                     setSelectedChoice(option);
@@ -438,25 +445,25 @@ function ParticipantActivityForm({
           </fieldset>
         ) : activity.type === "ranking" ? (
           <fieldset>
-            <legend className="mb-3 text-sm font-medium">
+            <legend className="mb-4 text-sm text-muted">
               Drag choices to rank them, or use the arrow controls
             </legend>
             <ol className="flex flex-col gap-2">
               {rankedOptions.map((option, index) => (
                 <li
-                  className={`flex items-center gap-3 rounded-lg border p-3 transition-colors ${
+                  className={`flex min-h-14 items-center gap-3 rounded-2xl border bg-surface py-2 pl-2 pr-2.5 transition-colors ${
                     draggedIndex === index
-                      ? "border-blue-500 bg-blue-50 opacity-60"
+                      ? "border-ink opacity-60"
                       : dropIndex === index
-                        ? "border-blue-500 bg-blue-50"
-                        : "border-gray-300"
+                        ? "border-ink bg-canvas"
+                        : "border-line-strong"
                   }`}
                   data-ranking-index={index}
                   key={`${activity.id}-${option}`}
                 >
                   <button
                     aria-label={`Drag ${option} to reorder`}
-                    className="touch-none cursor-grab rounded px-1 text-xl text-gray-600 active:cursor-grabbing"
+                    className="flex h-10 w-7 touch-none cursor-grab items-center justify-center rounded-lg text-lg text-faint hover:text-ink active:cursor-grabbing"
                     onPointerCancel={() => {
                       draggedIndexRef.current = null;
                       dropIndexRef.current = null;
@@ -483,13 +490,13 @@ function ParticipantActivityForm({
                   >
                     ⠿
                   </button>
-                  <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-gray-400 text-sm font-semibold">
+                  <span className="num flex size-7 shrink-0 items-center justify-center rounded-full bg-canvas text-sm font-medium">
                     {index + 1}
                   </span>
-                  <span className="min-w-0 flex-1">{option}</span>
+                  <span className="min-w-0 flex-1 text-[15px]">{option}</span>
                   <button
                     aria-label={`Move ${option} up`}
-                    className="rounded border border-gray-300 px-2 py-1 disabled:opacity-40"
+                    className="btn btn-ghost btn-icon"
                     disabled={index === 0}
                     onClick={() => moveRankedOption(index, -1)}
                     type="button"
@@ -498,7 +505,7 @@ function ParticipantActivityForm({
                   </button>
                   <button
                     aria-label={`Move ${option} down`}
-                    className="rounded border border-gray-300 px-2 py-1 disabled:opacity-40"
+                    className="btn btn-ghost btn-icon"
                     disabled={index === rankedOptions.length - 1}
                     onClick={() => moveRankedOption(index, 1)}
                     type="button"
@@ -510,10 +517,10 @@ function ParticipantActivityForm({
             </ol>
           </fieldset>
         ) : (
-          <label className="flex flex-col gap-2 text-sm font-medium">
-            Your response
+          <label className="flex flex-col gap-3">
+            <span className="text-sm text-muted">Your response</span>
             <textarea
-              className="min-h-32 rounded-md border border-gray-300 bg-white px-3 py-2 text-base font-normal text-gray-900 placeholder:text-gray-500"
+              className="min-h-44 w-full resize-y rounded-2xl border border-line-strong bg-surface px-4 py-3.5 text-base leading-relaxed text-ink outline-none transition-[border-color,box-shadow] placeholder:text-faint focus:border-ink focus:shadow-[0_0_0_4px_rgb(27_29_34/0.06)]"
               maxLength={1000}
               onBlur={flushTextSave}
               onChange={(event) => scheduleTextSave(event.target.value)}
@@ -523,7 +530,12 @@ function ParticipantActivityForm({
           </label>
         )}
 
-        <p aria-live="polite" className="text-sm text-gray-600">
+        <p aria-live="polite" className="flex items-center gap-2 text-sm text-faint">
+          {saveStatus === "saved" && (
+            <svg aria-hidden className="text-strength" fill="none" height="14" viewBox="0 0 16 16" width="14">
+              <path d="M3 8.5l3.2 3L13 4.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
+            </svg>
+          )}
           {saveStatus === "pending" || saveStatus === "saving"
             ? "Saving your response..."
             : saveStatus === "saved"
@@ -531,10 +543,7 @@ function ParticipantActivityForm({
               : "Your response saves automatically as you answer."}
         </p>
         {error && (
-          <p
-            aria-live="polite"
-            className="rounded-md bg-red-50 p-3 text-sm text-red-900"
-          >
+          <p aria-live="polite" className="notice notice-error">
             {error}
           </p>
         )}
@@ -670,12 +679,12 @@ export default function ParticipantRoom({
 
   if (!isValidRoomCode) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-5 px-5 py-10">
-        <h1 className="text-2xl font-bold">Invalid room code</h1>
-        <p className="rounded-md bg-red-50 p-4 text-red-900">
+      <main className="flex min-h-[100dvh] flex-col items-center justify-center px-6 py-12 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight">Invalid room code</h1>
+        <p className="mt-2 max-w-xs text-[15px] text-muted">
           Enter a six-character room code to join.
         </p>
-        <Link className="font-semibold text-blue-700" href="/join">
+        <Link className="btn btn-dark mt-8 h-11 rounded-xl px-5" href="/join">
           Return to join page
         </Link>
       </main>
@@ -684,20 +693,22 @@ export default function ParticipantRoom({
 
   if (isLoading) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-2xl items-center px-5 py-10">
-        <p>Joining workshop...</p>
+      <main className="flex min-h-[100dvh] items-center justify-center px-6">
+        <p className="text-sm text-muted">Joining workshop...</p>
       </main>
     );
   }
 
   if (!roomState) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center gap-5 px-5 py-10">
-        <h1 className="text-2xl font-bold">Unable to join workshop</h1>
-        <p aria-live="polite" className="rounded-md bg-red-50 p-4 text-red-900">
+      <main className="flex min-h-[100dvh] flex-col items-center justify-center px-6 py-12 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Unable to join workshop
+        </h1>
+        <p aria-live="polite" className="mt-2 max-w-sm text-[15px] text-muted">
           {error}
         </p>
-        <Link className="font-semibold text-blue-700" href="/join">
+        <Link className="btn btn-dark mt-8 h-11 rounded-xl px-5" href="/join">
           Try another room code
         </Link>
       </main>
@@ -714,87 +725,109 @@ export default function ParticipantRoom({
       : (roomState.responses.find(
           (response) => response.activity_id === selectedActivity.id,
         )?.payload_json ?? null);
+  const answeredCount = roomState.responses.length;
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-5 px-5 py-8 sm:py-12">
-      <header className="rounded-xl border border-gray-200 bg-white p-5">
-        <p className="text-sm font-semibold uppercase tracking-wide text-blue-700">
-          Anonymous participant
-        </p>
-        <h1 className="mt-2 text-2xl font-bold">{roomState.title}</h1>
-        <p className="mt-2 text-sm text-gray-600">
-          Your name is never requested. Your response is linked only to a
-          random token stored on this device.
-        </p>
+    <main className="mx-auto flex min-h-[100dvh] w-full max-w-xl flex-col px-6">
+      <header className="flex items-center justify-between gap-4 pb-2 pt-6">
+        <h1 className="min-w-0 truncate text-sm font-medium text-ink-2">
+          {roomState.title}
+        </h1>
+        <span
+          className="flex shrink-0 items-center gap-1.5 text-xs text-faint"
+          title="Your name is never requested. Your response is linked only to a random token stored on this device."
+        >
+          <svg aria-hidden fill="none" height="12" viewBox="0 0 16 16" width="12">
+            <rect height="7" rx="1.5" stroke="currentColor" strokeWidth="1.5" width="10" x="3" y="7" />
+            <path d="M5.5 7V5a2.5 2.5 0 015 0v2" stroke="currentColor" strokeWidth="1.5" />
+          </svg>
+          Anonymous
+        </span>
       </header>
 
       {error && (
-        <p
-          aria-live="polite"
-          className="rounded-md bg-red-50 p-4 text-sm text-red-900"
-        >
+        <p aria-live="polite" className="notice notice-error mt-4">
           {error}
         </p>
       )}
 
-      {roomState.status === "ended" ? (
-        <section className="rounded-xl border border-gray-200 bg-white p-6">
-          <h2 className="text-xl font-semibold">This workshop has ended</h2>
-          <p className="mt-2 text-gray-600">
-            Thanks for taking part. You can close this page.
-          </p>
-        </section>
-      ) : !selectedActivity ? (
-        <section className="rounded-xl border border-blue-200 bg-blue-50 p-6">
-          <h2 className="text-xl font-semibold">You’re in the room</h2>
-          <p className="mt-2 text-gray-700">
-            Waiting for the host to start the first activity. This page will
-            update automatically.
-          </p>
-        </section>
-      ) : (
-        <ParticipantActivityForm
-          key={selectedActivity.id}
-          activity={selectedActivity}
-          onSaved={(payload) =>
-            setRoomState((current) => {
-              if (!current) {
-                return current;
-              }
-              const nextResponse = {
-                activity_id: selectedActivity.id,
-                payload_json: payload,
-              };
-              return {
-                ...current,
-                responses: [
-                  ...current.responses.filter(
-                    (response) =>
-                      response.activity_id !== selectedActivity.id,
-                  ),
-                  nextResponse,
-                ],
-              };
-            })
-          }
-          participantToken={participantToken}
-          roomCode={normalizedCode}
-          savedResponse={selectedResponse}
-        />
-      )}
+      <div className="flex flex-1 flex-col justify-center py-10">
+        {roomState.status === "ended" ? (
+          <section className="text-center">
+            <span className="mx-auto grid size-14 place-items-center rounded-full bg-strength-soft text-strength">
+              <svg aria-hidden fill="none" height="24" viewBox="0 0 16 16" width="24">
+                <path d="M3 8.5l3.2 3L13 4.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" />
+              </svg>
+            </span>
+            <h2 className="mt-6 text-2xl font-semibold tracking-tight">
+              This workshop has ended
+            </h2>
+            <p className="mt-2 text-[15px] text-muted">
+              Thanks for taking part. You can close this page.
+            </p>
+          </section>
+        ) : !selectedActivity ? (
+          <section className="text-center">
+            <span className="relative mx-auto flex size-3">
+              <span className="absolute inline-flex size-full rounded-full bg-strength opacity-60 motion-safe:animate-ping" />
+              <span className="relative inline-flex size-3 rounded-full bg-strength" />
+            </span>
+            <h2 className="mt-6 text-2xl font-semibold tracking-tight">
+              You’re in the room
+            </h2>
+            <p className="mx-auto mt-2 max-w-xs text-[15px] leading-relaxed text-muted">
+              Waiting for the host to start the first activity. This page will
+              update automatically.
+            </p>
+            <p className="mx-auto mt-10 max-w-xs text-xs leading-relaxed text-faint">
+              Your name is never requested. Your response is linked only to a
+              random token stored on this device.
+            </p>
+          </section>
+        ) : (
+          <ParticipantActivityForm
+            key={selectedActivity.id}
+            activity={selectedActivity}
+            onSaved={(payload) =>
+              setRoomState((current) => {
+                if (!current) {
+                  return current;
+                }
+                const nextResponse = {
+                  activity_id: selectedActivity.id,
+                  payload_json: payload,
+                };
+                return {
+                  ...current,
+                  responses: [
+                    ...current.responses.filter(
+                      (response) =>
+                        response.activity_id !== selectedActivity.id,
+                    ),
+                    nextResponse,
+                  ],
+                };
+              })
+            }
+            participantToken={participantToken}
+            roomCode={normalizedCode}
+            savedResponse={selectedResponse}
+          />
+        )}
+      </div>
 
       {roomState.status === "live" && roomState.total_activity_count > 0 && (
         <nav
           aria-label="Question navigation"
-          className="sticky bottom-0 z-10 -mx-5 mt-auto border-t border-gray-200 bg-white/95 px-5 py-3 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur"
+          className="sticky bottom-0 z-10 -mx-6 mt-auto border-t border-line bg-surface/90 px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur"
         >
           <div className="flex items-center justify-between gap-3">
-            <p className="text-sm font-semibold">Questions</p>
-            <p className="text-xs text-gray-600">
-              Green: answered · Gray: selected unanswered · Red: other unanswered · Yellow border: selected
+            <p className="text-xs font-medium text-ink-2">Questions</p>
+            <p className="num text-xs text-faint">
+              {answeredCount} of {roomState.total_activity_count} answered
             </p>
           </div>
-          <div className="mt-2 flex gap-2 overflow-x-auto py-1">
+          <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1">
             {Array.from(
               { length: roomState.total_activity_count },
               (_, index) => {
@@ -808,12 +841,10 @@ export default function ParticipantRoom({
                 const isSelected =
                   activity?.id === roomState.selected_activity_id;
                 const statusClass = isAnswered
-                  ? `bg-green-100 text-green-900 ${
-                      isSelected ? "border-yellow-500" : "border-green-600"
-                    }`
-                  : `${isSelected ? "bg-gray-100 text-gray-900" : "bg-red-100 text-red-900"} ${
-                      isSelected ? "border-yellow-500" : "border-red-600"
-                    }`;
+                  ? "border-ink bg-ink text-white"
+                  : activity
+                    ? "border-line-strong bg-surface text-ink"
+                    : "border-dashed border-line-strong bg-surface text-faint";
 
                 return (
                   <button
@@ -823,7 +854,11 @@ export default function ParticipantRoom({
                     }${isSelected ? ", selected" : ""}${
                       activity ? "" : ", locked until the host advances"
                     }`}
-                    className={`size-11 shrink-0 rounded-full border-2 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-70 ${statusClass}`}
+                    className={`num size-10 shrink-0 rounded-full border text-sm font-medium transition-shadow disabled:cursor-not-allowed ${statusClass} ${
+                      isSelected
+                        ? "ring-2 ring-accent ring-offset-2 ring-offset-surface"
+                        : ""
+                    }`}
                     disabled={!activity}
                     key={orderIndex}
                     onClick={() => {

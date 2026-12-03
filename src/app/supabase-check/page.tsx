@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
@@ -96,19 +97,21 @@ export default function SupabaseCheckPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center gap-6 px-6 py-12">
+    <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-6 px-6 py-12">
       <div>
-        <p className="text-sm font-semibold uppercase tracking-wide text-blue-700">
-          Lead+D Lab
-        </p>
-        <h1 className="mt-2 text-3xl font-bold">Supabase connection check</h1>
-        <p className="mt-3 text-gray-600">
+        <Link className="text-sm text-muted hover:text-ink" href="/">
+          ← Home
+        </Link>
+        <h1 className="mt-6 text-2xl font-semibold tracking-tight">
+          Supabase connection check
+        </h1>
+        <p className="mt-2 text-[15px] text-muted">
           This test creates a temporary session, reads it back, and deletes it.
         </p>
       </div>
 
       <button
-        className="w-fit rounded-md bg-blue-700 px-5 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+        className="btn btn-dark w-fit"
         disabled={isChecking}
         onClick={checkConnection}
         type="button"
@@ -117,7 +120,7 @@ export default function SupabaseCheckPage() {
       </button>
 
       {message && (
-        <p aria-live="polite" className="break-words rounded-md bg-gray-100 p-4">
+        <p aria-live="polite" className="notice">
           {message}
         </p>
       )}

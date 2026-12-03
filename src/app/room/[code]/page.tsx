@@ -18,8 +18,8 @@ export default function ParticipantRoomPage({
   return (
     <Suspense
       fallback={
-        <main className="mx-auto flex min-h-screen w-full max-w-2xl items-center px-5 py-10">
-          <p>Loading room...</p>
+        <main className="flex min-h-screen items-center justify-center px-6">
+          <p className="text-sm text-muted">Loading room...</p>
         </main>
       }
     >

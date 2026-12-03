@@ -5,6 +5,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import ActivityResponseSummary from "@/components/activity-response-summary";
 import RoomSummary from "@/components/room-summary";
+import {
+  CenteredMessage,
+  HostCanvas,
+  HostTopBar,
+  StatusBadge,
+  categoryColor,
+} from "@/components/ui/host-shell";
 import type { Json } from "@/lib/supabase/database.types";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
@@ -45,7 +52,7 @@ function formatRunLabel(run: RoomRun) {
     .toISOString()
     .replace("T", " ")
     .slice(0, 16);
-  return `${run.room_code} · ${date} UTC · ${run.status}`;
+  return `${run.room_code} (${run.status}), opened ${date} UTC`;
 }
 
 const categories: {
@@ -251,28 +258,20 @@ export default function WorkshopDashboard({
     isLoading ||
     loadedForKey !== `${user?.id ?? ""}:${workshopId}`
   ) {
-    return (
-      <main className="mx-auto flex min-h-screen w-full max-w-5xl items-center px-6 py-12">
-        <p>Loading analysis dashboard...</p>
-      </main>
-    );
+    return <CenteredMessage>Loading analysis dashboard...</CenteredMessage>;
   }
 
   if (!user) {
-    return (
-      <main className="mx-auto flex min-h-screen w-full max-w-5xl items-center px-6 py-12">
-        <p>Returning to host sign in...</p>
-      </main>
-    );
+    return <CenteredMessage>Returning to host sign in...</CenteredMessage>;
   }
 
   if (!workshop) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-5xl flex-col gap-5 px-6 py-12">
-        <Link className="font-semibold text-blue-700" href="/host">
+      <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-4 bg-canvas px-6 py-12">
+        <Link className="link text-sm" href="/host">
           ← All workshops
         </Link>
-        <p aria-live="polite" className="rounded-md bg-gray-100 p-4">
+        <p aria-live="polite" className="notice notice-error">
           {message || "Workshop not found or you do not have access."}
         </p>
       </main>
@@ -293,170 +292,178 @@ export default function WorkshopDashboard({
     !currentResultsError;
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-5xl flex-col gap-7 px-5 py-6 sm:px-8 sm:py-10">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <Link className="text-sm font-semibold text-blue-700" href="/host">
-            ← All workshops
-          </Link>
-          <p className="mt-4 text-sm font-semibold uppercase tracking-wide text-blue-700">
-            Workshop analysis
-          </p>
-          <h1 className="mt-1 text-3xl font-bold">{workshop.title}</h1>
-          <div className="mt-3 flex flex-wrap gap-4 text-sm font-semibold">
-            <Link
-              className="text-blue-800 underline"
-              href={`/host/${workshopId}`}
-            >
+    <HostCanvas>
+      <HostTopBar
+        actions={
+          <div className="hidden items-center gap-1 sm:flex">
+            <Link className="btn btn-ghost btn-sm" href={`/host/${workshopId}`}>
               Edit activities
             </Link>
             {workshop.status === "live" && (
               <Link
-                className="text-blue-800 underline"
+                className="btn btn-secondary btn-sm"
                 href={`/host/${workshopId}/room`}
               >
+                <span className="live-dot" />
                 Return to host room
               </Link>
             )}
-            {currentResultsError && (
-              <p
-                aria-live="polite"
-                className="mt-4 rounded-md bg-red-50 p-3 text-sm text-red-900"
-              >
-                {currentResultsError}
-              </p>
-            )}
           </div>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="hidden text-sm text-gray-600 sm:inline">
-            {user.email}
-          </span>
-          <button
-            className="rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold"
-            onClick={() => void signOut()}
-            type="button"
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
+        }
+        crumbs={[
+          { label: "← All workshops", href: "/host" },
+          { label: workshop.title, href: `/host/${workshopId}` },
+          { label: "Analysis" },
+        ]}
+        email={user.email}
+        onSignOut={() => void signOut()}
+      />
 
-      {message && (
-        <p
-          aria-live="polite"
-          className="break-words rounded-md bg-red-50 p-4 text-sm text-red-900"
-        >
-          {message}
-        </p>
-      )}
-
-      <section className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6">
-        <label
-          className="flex max-w-2xl flex-col gap-2 text-sm font-semibold"
-          htmlFor="analysis-room-run"
-        >
-          Room results
-          <select
-            className="rounded-md border border-gray-300 bg-white px-3 py-2 text-base font-normal text-gray-900"
-            disabled={runs.length === 0}
-            id="analysis-room-run"
-            onChange={(event) => setSelectedRunId(event.target.value)}
-            value={selectedRunId}
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6 sm:py-10">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm text-muted">Workshop analysis</p>
+            <h1 className="mt-0.5 text-2xl font-semibold tracking-tight">
+              {workshop.title}
+            </h1>
+          </div>
+          <label
+            className="field-label w-full sm:w-80"
+            htmlFor="analysis-room-run"
           >
-            {runs.length === 0 ? (
-              <option value="">No rooms have been run</option>
-            ) : (
-              runs.map((run) => (
-                <option key={run.id} value={run.id}>
-                  {formatRunLabel(run)}
-                </option>
-              ))
-            )}
-          </select>
-        </label>
+            Room results
+            <select
+              className="input"
+              disabled={runs.length === 0}
+              id="analysis-room-run"
+              onChange={(event) => setSelectedRunId(event.target.value)}
+              value={selectedRunId}
+            >
+              {runs.length === 0 ? (
+                <option value="">No rooms have been run</option>
+              ) : (
+                runs.map((run) => (
+                  <option key={run.id} value={run.id}>
+                    {formatRunLabel(run)}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+        </div>
+
+        {message && (
+          <p aria-live="polite" className="notice notice-error">
+            {message}
+          </p>
+        )}
+        {currentResultsError && (
+          <p aria-live="polite" className="notice notice-error">
+            {currentResultsError}
+          </p>
+        )}
 
         {selectedRun ? (
-          <div className="mt-5 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-lg bg-blue-50 p-4">
-              <p className="text-sm text-gray-700">Room code</p>
-              <p className="mt-1 text-xl font-bold tracking-widest">
+          <section
+            aria-label="Room overview"
+            className="panel grid divide-y divide-line sm:grid-cols-4 sm:divide-x sm:divide-y-0"
+          >
+            <div className="px-5 py-4">
+              <p className="text-xs text-muted">Room code</p>
+              <p className="mt-1.5 font-mono text-xl font-medium tracking-[0.12em]">
                 {selectedRun.room_code}
               </p>
             </div>
-            <div className="rounded-lg bg-blue-50 p-4">
-              <p className="text-sm text-gray-700">Participants joined</p>
-              <p className="mt-1 text-xl font-bold">
+            <div className="px-5 py-4">
+              <p className="text-xs text-muted">Status</p>
+              <p className="mt-2">
+                <StatusBadge status={selectedRun.status} />
+              </p>
+            </div>
+            <div className="px-5 py-4">
+              <p className="text-xs text-muted">Participants joined</p>
+              <p className="num mt-1 text-2xl font-semibold tracking-tight">
                 {visibleParticipantCount ?? "—"}
               </p>
             </div>
-            <div className="rounded-lg bg-blue-50 p-4">
-              <p className="text-sm text-gray-700">Responses submitted</p>
-              <p className="mt-1 text-xl font-bold">
+            <div className="px-5 py-4">
+              <p className="text-xs text-muted">Responses submitted</p>
+              <p className="num mt-1 text-2xl font-semibold tracking-tight">
                 {isLoadingResults ? "Loading..." : totalResponses}
               </p>
             </div>
-          </div>
+          </section>
         ) : (
-          <p className="mt-4 text-sm text-gray-600">
-            Start a participant room to create a result set for this workshop.
-          </p>
+          <div className="panel px-5 py-14 text-center">
+            <p className="text-sm font-medium">No results yet</p>
+            <p className="mt-1 text-sm text-muted">
+              Start a participant room to create a result set for this workshop.
+            </p>
+          </div>
         )}
-      </section>
 
-      {selectedRun && !isLoadingResults && !currentResultsError && (
-        <RoomSummary
-          currentResponseCount={totalResponses}
-          key={selectedRun.id}
-          roomRunId={selectedRun.id}
-          runEndedAt={selectedRun.ended_at}
-          runStatus={selectedRun.status}
-        />
-      )}
+        {selectedRun && !isLoadingResults && !currentResultsError && (
+          <RoomSummary
+            currentResponseCount={totalResponses}
+            key={selectedRun.id}
+            roomRunId={selectedRun.id}
+            runEndedAt={selectedRun.ended_at}
+            runStatus={selectedRun.status}
+          />
+        )}
 
-      {selectedRun && (
-        <div className="flex flex-col gap-8">
-          {categories.map((category) => {
-            const categoryActivities = activities.filter(
-              (activity) => activity.category === category.value,
-            );
-            return (
-              <section
-                aria-labelledby={`category-${category.value}`}
-                className="flex flex-col gap-4"
-                key={category.value}
-              >
-                <div>
-                  <h2
-                    className="text-2xl font-bold"
-                    id={`category-${category.value}`}
-                  >
-                    {category.title}
-                  </h2>
-                  <p className="mt-1 text-sm text-gray-600">
-                    {category.description}
-                  </p>
-                </div>
-                {categoryActivities.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-gray-300 p-4 text-sm text-gray-600">
-                    No questions in this category.
-                  </p>
-                ) : (
-                  categoryActivities.map((activity) => (
-                    <ActivityResponseSummary
-                      activity={activity}
-                      key={activity.id}
-                      responses={visibleResponses.filter(
-                        (response) => response.activity_id === activity.id,
-                      )}
-                    />
-                  ))
-                )}
-              </section>
-            );
-          })}
-        </div>
-      )}
-    </main>
+        {selectedRun && (
+          <div className="mt-2 flex flex-col gap-10">
+            {categories.map((category) => {
+              const categoryActivities = activities.filter(
+                (activity) => activity.category === category.value,
+              );
+              const color = categoryColor(category.value);
+              return (
+                <section
+                  aria-labelledby={`category-${category.value}`}
+                  className="flex flex-col gap-3"
+                  key={category.value}
+                >
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <h2
+                      className={`flex items-center gap-2 text-base font-semibold ${color.text}`}
+                      id={`category-${category.value}`}
+                    >
+                      <span className="dot size-2" />
+                      <span className="text-ink">{category.title}</span>
+                    </h2>
+                    <p className="text-sm text-muted">{category.description}</p>
+                  </div>
+                  {categoryActivities.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-line-strong px-5 py-6 text-sm text-muted">
+                      No questions in this category.
+                    </p>
+                  ) : (
+                    <div className="grid gap-3 lg:grid-cols-2">
+                      {categoryActivities.map((activity) => (
+                        <div
+                          className={
+                            activity.type === "open_text" ? "lg:col-span-2" : ""
+                          }
+                          key={activity.id}
+                        >
+                          <ActivityResponseSummary
+                            activity={activity}
+                            responses={visibleResponses.filter(
+                              (response) => response.activity_id === activity.id,
+                            )}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        )}
+      </main>
+    </HostCanvas>
   );
 }

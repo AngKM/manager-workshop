@@ -5,8 +5,8 @@ export default function JoinRoomPage() {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto flex min-h-screen w-full max-w-md items-center px-5 py-10">
-          <p>Loading join form...</p>
+        <main className="flex min-h-screen items-center justify-center px-6">
+          <p className="text-sm text-muted">Loading join form...</p>
         </main>
       }
     >

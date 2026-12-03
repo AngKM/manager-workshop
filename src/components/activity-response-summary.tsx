@@ -1,3 +1,4 @@
+import { CategoryBadge } from "@/components/ui/host-shell";
 import type { Json } from "@/lib/supabase/database.types";
 
 type Activity = {
@@ -39,33 +40,36 @@ export default function ActivityResponseSummary({
   responses: ActivityResponse[];
 }) {
   const options = getOptions(activity.options_json);
+  const barColor = {
+    strength: "var(--strength)",
+    weakness: "var(--challenge)",
+    blocker: "var(--blocker)",
+  }[activity.category];
 
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-semibold text-blue-700">
-            Question {activity.order_index} ·{" "}
-            {activity.category === "blocker"
-              ? "Organizational blocker"
-              : activity.category === "weakness"
-                ? "Challenge"
-                : "Strength"}
-          </p>
-          <h2 className="mt-2 text-xl font-bold">{activity.prompt_text}</h2>
+    <section className="panel h-full p-5">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            <span className="num">Question {activity.order_index}</span>
+            <CategoryBadge category={activity.category} />
+          </div>
+          <h2 className="mt-1.5 text-[15px] font-semibold leading-snug">
+            {activity.prompt_text}
+          </h2>
         </div>
-        <p className="shrink-0 rounded-full bg-gray-100 px-3 py-1 text-sm font-semibold">
+        <p className="badge num shrink-0">
           {responses.length}{" "}
           {responses.length === 1 ? "response" : "responses"}
         </p>
       </div>
 
       {responses.length === 0 ? (
-        <p className="mt-5 rounded-lg bg-gray-50 p-4 text-sm text-gray-600">
+        <p className="mt-4 rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-muted">
           No responses yet.
         </p>
       ) : activity.type === "rating" ? (
-        <div className="mt-5">
+        <div className="mt-4">
           {(() => {
             const values = responses
               .map((response) =>
@@ -86,7 +90,7 @@ export default function ActivityResponseSummary({
 
             return (
               <>
-                <p className="mb-4 text-sm font-semibold text-gray-700">
+                <p className="num mb-3 text-sm font-medium text-ink-2">
                   {average === null
                     ? "No valid ratings"
                     : `Average rating: ${average.toFixed(1)} / 5`}
@@ -98,23 +102,24 @@ export default function ActivityResponseSummary({
                     ).length;
                     return (
                       <div
-                        className="grid grid-cols-[2rem_1fr_2.5rem] items-center gap-3"
+                        className="grid grid-cols-[1.25rem_1fr_2rem] items-center gap-3"
                         key={rating}
                       >
-                        <span className="text-sm font-medium">{rating}</span>
+                        <span className="num text-xs text-muted">{rating}</span>
                         <div
                           aria-label={`${count} responses rated ${rating}`}
-                          className="h-3 overflow-hidden rounded-full bg-gray-100"
+                          className="bar-track"
                           role="img"
                         >
                           <div
-                            className="h-full rounded-full bg-blue-600"
+                            className="bar-fill"
                             style={{
+                              backgroundColor: barColor,
                               width: `${getBarWidth(count, values.length)}%`,
                             }}
                           />
                         </div>
-                        <span className="text-right text-sm text-gray-600">
+                        <span className="num text-right text-xs text-muted">
                           {count}
                         </span>
                       </div>
@@ -126,7 +131,7 @@ export default function ActivityResponseSummary({
           })()}
         </div>
       ) : activity.type === "poll" ? (
-        <div className="mt-5 flex flex-col gap-4">
+        <div className="mt-4 flex flex-col gap-3">
           {options.map((option) => {
             const count = responses.filter(
               (response) =>
@@ -134,16 +139,17 @@ export default function ActivityResponseSummary({
             ).length;
             return (
               <div key={option}>
-                <div className="mb-1 flex justify-between gap-3 text-sm">
+                <div className="mb-1.5 flex justify-between gap-3 text-sm">
                   <span>{option}</span>
-                  <span className="shrink-0 font-semibold">
+                  <span className="num shrink-0 text-xs text-muted">
                     {count} · {getBarWidth(count, responses.length)}%
                   </span>
                 </div>
-                <div className="h-3 overflow-hidden rounded-full bg-gray-100">
+                <div className="bar-track">
                   <div
-                    className="h-full rounded-full bg-blue-600"
+                    className="bar-fill"
                     style={{
+                      backgroundColor: barColor,
                       width: `${getBarWidth(count, responses.length)}%`,
                     }}
                   />
@@ -153,7 +159,7 @@ export default function ActivityResponseSummary({
           })}
         </div>
       ) : activity.type === "ranking" ? (
-        <div className="mt-5 flex flex-col gap-3">
+        <div className="mt-4 flex flex-col divide-y divide-line">
           {options.map((option) => {
             const ranks = responses
               .map((response) => getPayloadValue(response.payload_json, "order"))
@@ -172,11 +178,11 @@ export default function ActivityResponseSummary({
 
             return (
               <div
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 px-4 py-3"
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
                 key={option}
               >
-                <span className="font-medium">{option}</span>
-                <span className="text-sm text-gray-700">
+                <span className="text-sm">{option}</span>
+                <span className="num text-xs text-muted">
                   {averageRank === null
                     ? "No rankings"
                     : `Average rank ${averageRank.toFixed(1)} · ${firstPlaceCount} first-place`}
@@ -186,7 +192,7 @@ export default function ActivityResponseSummary({
           })}
         </div>
       ) : (
-        <ul className="mt-5 flex flex-col gap-3">
+        <ul className="-mx-1 mt-4 flex max-h-[26rem] flex-col gap-1.5 overflow-y-auto px-1">
           {responses.map((response, index) => {
             const text = getPayloadValue(response.payload_json, "text");
             if (typeof text !== "string" || !text.trim()) {
@@ -194,7 +200,7 @@ export default function ActivityResponseSummary({
             }
             return (
               <li
-                className="rounded-lg bg-gray-50 p-4 text-sm leading-relaxed text-gray-800"
+                className="rounded-lg bg-canvas px-3.5 py-2.5 text-sm leading-relaxed text-ink"
                 key={`${activity.id}-${index}`}
               >
                 {text}

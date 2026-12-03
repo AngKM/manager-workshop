@@ -6,6 +6,12 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
 import { useHostUser } from "@/lib/supabase/use-host-user";
+import {
+  CenteredMessage,
+  HostCanvas,
+  HostTopBar,
+  StatusBadge,
+} from "@/components/ui/host-shell";
 
 type Workshop = {
   id: string;
@@ -215,90 +221,95 @@ export default function HostPage() {
   }
 
   if (isAuthLoading) {
-    return (
-      <main className="mx-auto flex min-h-screen w-full max-w-2xl items-center px-6 py-12">
-        <p>Loading host account...</p>
-      </main>
-    );
+    return <CenteredMessage>Loading host account...</CenteredMessage>;
   }
 
   if (!user) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center gap-6 px-6 py-12">
-        <header>
-          <p className="text-sm font-semibold uppercase tracking-wide text-blue-700">
-            Lead+D Lab · Host workspace
-          </p>
-          <h1 className="mt-2 text-3xl font-bold">
-            {authMode === "sign_in" ? "Host sign in" : "Create a host account"}
-          </h1>
-          <p className="mt-3 text-gray-600">
-            Sign in to prepare and manage your workshops.
-          </p>
-        </header>
+      <main className="flex min-h-screen items-center justify-center bg-canvas px-5 py-12">
+        <div className="w-full max-w-sm">
+          <div className="mb-8 flex flex-col items-center text-center">
+            <span
+              aria-hidden
+              className="mb-6 flex size-10 flex-col justify-center gap-[4px] rounded-xl bg-ink px-[10px]"
+            >
+              <span className="h-[4px] w-full rounded-full bg-[#3fc48a]" />
+              <span className="h-[4px] w-3/4 rounded-full bg-[#f0a93b]" />
+              <span className="h-[4px] w-1/2 rounded-full bg-[#ef6b80]" />
+            </span>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {authMode === "sign_in" ? "Host sign in" : "Create a host account"}
+            </h1>
+            <p className="mt-2 text-sm text-muted">
+              Sign in to prepare and manage your workshops.
+            </p>
+          </div>
 
-        <form
-          className="flex flex-col gap-4 rounded-lg border border-gray-200 p-5"
-          onSubmit={handleAuth}
-        >
-          <label className="flex flex-col gap-2 text-sm font-medium" htmlFor="host-email">
-            Email
-            <input
-              autoComplete="email"
-              className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
-              id="host-email"
-              onChange={(event) => setEmail(event.target.value)}
-              required
-              type="email"
-              value={email}
-            />
-          </label>
-          <label className="flex flex-col gap-2 text-sm font-medium" htmlFor="host-password">
-            Password
-            <input
-              autoComplete={
-                authMode === "sign_up" ? "new-password" : "current-password"
-              }
-              className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
-              id="host-password"
-              minLength={8}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              type="password"
-              value={password}
-            />
-          </label>
-          <button
-            className="w-fit rounded-md bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-60"
-            disabled={isAuthenticating}
-            type="submit"
+          <form
+            className="panel flex flex-col gap-4 p-6 shadow-[0_1px_2px_rgb(16_24_40/0.04)]"
+            onSubmit={handleAuth}
           >
-            {isAuthenticating
-              ? "Please wait..."
-              : authMode === "sign_in"
-                ? "Sign in"
-                : "Create account"}
-          </button>
-        </form>
+            <label className="field-label" htmlFor="host-email">
+              Email
+              <input
+                autoComplete="email"
+                className="input"
+                id="host-email"
+                onChange={(event) => setEmail(event.target.value)}
+                required
+                type="email"
+                value={email}
+              />
+            </label>
+            <label className="field-label" htmlFor="host-password">
+              Password
+              <input
+                autoComplete={
+                  authMode === "sign_up" ? "new-password" : "current-password"
+                }
+                className="input"
+                id="host-password"
+                minLength={8}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+                type="password"
+                value={password}
+              />
+            </label>
+            <button
+              className="btn btn-dark mt-1 w-full"
+              disabled={isAuthenticating}
+              type="submit"
+            >
+              {isAuthenticating
+                ? "Please wait..."
+                : authMode === "sign_in"
+                  ? "Sign in"
+                  : "Create account"}
+            </button>
+          </form>
 
-        <button
-          className="w-fit font-semibold text-blue-700"
-          onClick={() => {
-            setAuthMode(authMode === "sign_in" ? "sign_up" : "sign_in");
-            setAuthMessage("");
-          }}
-          type="button"
-        >
-          {authMode === "sign_in"
-            ? "New host? Create an account"
-            : "Already have an account? Sign in"}
-        </button>
+          {authMessage && (
+            <p aria-live="polite" className="notice mt-4">
+              {authMessage}
+            </p>
+          )}
 
-        {authMessage && (
-          <p aria-live="polite" className="break-words rounded-md bg-gray-100 p-4">
-            {authMessage}
+          <p className="mt-6 text-center text-sm text-muted">
+            <button
+              className="link"
+              onClick={() => {
+                setAuthMode(authMode === "sign_in" ? "sign_up" : "sign_in");
+                setAuthMessage("");
+              }}
+              type="button"
+            >
+              {authMode === "sign_in"
+                ? "New host? Create an account"
+                : "Already have an account? Sign in"}
+            </button>
           </p>
-        )}
+        </div>
       </main>
     );
   }
@@ -308,130 +319,143 @@ export default function HostPage() {
     loadedUserId === user.id ? workshops : [];
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-4xl flex-col gap-8 px-6 py-12">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-wide text-blue-700">
-            Lead+D Lab · Host workspace
-          </p>
-          <h1 className="mt-2 text-3xl font-bold">Your workshops</h1>
-          <p className="mt-3 text-gray-600">
-            Create workshops, prepare activities, or start a participant room.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-gray-600">{user.email}</span>
-          <button
-            className="rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold"
-            onClick={signOut}
-            type="button"
+    <HostCanvas>
+      <HostTopBar
+        crumbs={[{ label: "Workshops" }]}
+        email={user.email}
+        onSignOut={() => void signOut()}
+      />
+      <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-8 sm:px-6 sm:py-10">
+        <div className="flex flex-wrap items-end justify-between gap-6">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Your workshops
+            </h1>
+            <p className="mt-1 text-sm text-muted">
+              Create workshops, prepare activities, or start a participant room.
+            </p>
+          </div>
+          <form
+            className="flex w-full max-w-md items-end gap-2"
+            onSubmit={createWorkshop}
           >
-            Sign out
-          </button>
+            <label className="field-label flex-1" htmlFor="workshop-title">
+              <span className="sr-only">Create a new workshop</span>
+              <input
+                className="input"
+                id="workshop-title"
+                maxLength={120}
+                onChange={(event) => setWorkshopTitle(event.target.value)}
+                placeholder="New workshop title"
+                required
+                value={workshopTitle}
+              />
+            </label>
+            <button
+              className="btn btn-dark"
+              disabled={isCreatingWorkshop}
+              type="submit"
+            >
+              {isCreatingWorkshop ? "Creating..." : "Create workshop"}
+            </button>
+          </form>
         </div>
-      </header>
 
-      <form
-        className="flex flex-col gap-4 rounded-lg border border-gray-200 p-5 sm:flex-row sm:items-end"
-        onSubmit={createWorkshop}
-      >
-        <label className="flex flex-1 flex-col gap-2 text-sm font-medium" htmlFor="workshop-title">
-          Create a new workshop
-          <input
-            className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900 placeholder:text-gray-500"
-            id="workshop-title"
-            maxLength={120}
-            onChange={(event) => setWorkshopTitle(event.target.value)}
-            placeholder="First-Time Manager Lab"
-            required
-            value={workshopTitle}
-          />
-        </label>
-        <button
-          className="w-fit rounded-md bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-60"
-          disabled={isCreatingWorkshop}
-          type="submit"
-        >
-          {isCreatingWorkshop ? "Creating..." : "Create workshop"}
-        </button>
-      </form>
-
-      <section aria-labelledby="workshops-heading">
-        <h2 className="text-xl font-semibold" id="workshops-heading">
-          Choose a workshop
-        </h2>
-        {isLoadingWorkshops ? (
-          <p className="mt-3 text-gray-600">Loading your workshops...</p>
-        ) : visibleWorkshops.length === 0 ? (
-          <p className="mt-3 text-gray-600">
-            No workshops yet. Create one above to start preparing activities.
+        {message && (
+          <p aria-live="polite" className="notice notice-error">
+            {message}
           </p>
-        ) : (
-          <ul className="mt-4 grid gap-4 sm:grid-cols-2">
-            {visibleWorkshops.map((workshop) => (
-              <li key={workshop.id}>
-                <article className="rounded-lg border border-gray-200 p-5">
-                  <Link
-                    className="text-lg font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
-                    href={`/host/${workshop.id}`}
-                  >
-                    {workshop.title}
-                  </Link>
-                  {workshop.status === "live" && (
-                    <span className="mt-2 block text-sm text-gray-600">
-                      Room code: {workshop.room_code}
-                    </span>
-                  )}
-                  <span className="mt-1 block text-sm capitalize text-gray-600">
-                    {workshop.status}
-                  </span>
-                  <div className="mt-4 flex flex-wrap gap-3">
-                    <Link
-                      className="rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold hover:bg-gray-50"
-                      href={`/host/${workshop.id}`}
-                    >
-                      Manage activities
-                    </Link>
-                    <Link
-                      className="rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold hover:bg-gray-50"
-                      href={`/host/${workshop.id}/dashboard`}
-                    >
-                      Analysis dashboard
-                    </Link>
-                    {workshop.status === "live" ? (
-                      <Link
-                        className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"
-                        href={`/host/${workshop.id}/room`}
-                      >
-                        Continue live room
-                      </Link>
-                    ) : (
-                      <button
-                        className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
-                        disabled={openingWorkshopId !== null}
-                        onClick={() => void startRoom(workshop)}
-                        type="button"
-                      >
-                        {openingWorkshopId === workshop.id
-                          ? "Starting room..."
-                          : workshop.status === "ended"
-                            ? "Start new room"
-                            : "Start room"}
-                      </button>
-                    )}
-                  </div>
-                </article>
-              </li>
-            ))}
-          </ul>
         )}
-      </section>
 
-      {message && (
-        <p aria-live="polite" className="break-words rounded-md bg-gray-100 p-4">
-          {message}
-        </p>
-      )}
-    </main>
+        <section aria-labelledby="workshops-heading" className="panel overflow-hidden">
+          <div className="panel-header">
+            <h2 className="text-sm font-medium" id="workshops-heading">
+              Choose a workshop
+            </h2>
+            {!isLoadingWorkshops && (
+              <span className="num text-xs text-muted">
+                {visibleWorkshops.length}{" "}
+                {visibleWorkshops.length === 1 ? "workshop" : "workshops"}
+              </span>
+            )}
+          </div>
+          {isLoadingWorkshops ? (
+            <p className="px-5 py-10 text-center text-sm text-muted">
+              Loading your workshops...
+            </p>
+          ) : visibleWorkshops.length === 0 ? (
+            <div className="px-5 py-14 text-center">
+              <p className="text-sm font-medium">No workshops yet</p>
+              <p className="mt-1 text-sm text-muted">
+                Create one above to start preparing activities.
+              </p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-line">
+              {visibleWorkshops.map((workshop) => (
+                <li key={workshop.id}>
+                  <article className="flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-canvas/60 md:flex-row md:items-center md:gap-6">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <Link
+                          className="truncate font-medium text-ink hover:text-accent"
+                          href={`/host/${workshop.id}`}
+                        >
+                          {workshop.title}
+                        </Link>
+                        <StatusBadge status={workshop.status} />
+                      </div>
+                      {workshop.status === "live" && (
+                        <span className="mt-1 block text-sm text-muted">
+                          Room code:{" "}
+                          <span className="font-mono text-ink-2">
+                            {workshop.room_code}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        className="btn btn-ghost btn-sm"
+                        href={`/host/${workshop.id}`}
+                      >
+                        Manage activities
+                      </Link>
+                      <Link
+                        className="btn btn-ghost btn-sm"
+                        href={`/host/${workshop.id}/dashboard`}
+                      >
+                        Analysis dashboard
+                      </Link>
+                      {workshop.status === "live" ? (
+                        <Link
+                          className="btn btn-primary btn-sm"
+                          href={`/host/${workshop.id}/room`}
+                        >
+                          Continue live room
+                        </Link>
+                      ) : (
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          disabled={openingWorkshopId !== null}
+                          onClick={() => void startRoom(workshop)}
+                          type="button"
+                        >
+                          {openingWorkshopId === workshop.id
+                            ? "Starting room..."
+                            : workshop.status === "ended"
+                              ? "Start new room"
+                              : "Start room"}
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </main>
+    </HostCanvas>
   );
 }

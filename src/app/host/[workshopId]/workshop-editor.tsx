@@ -13,6 +13,12 @@ import type { Json } from "@/lib/supabase/database.types";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
 import { useHostUser } from "@/lib/supabase/use-host-user";
+import {
+  CategoryBadge,
+  CenteredMessage,
+  HostTopBar,
+  StatusBadge,
+} from "@/components/ui/host-shell";
 
 type QuestionMode = "host_paced" | "self_paced";
 
@@ -148,13 +154,13 @@ function QuestionForm({
   return (
     <form className="flex flex-col gap-4" onSubmit={submitQuestion}>
       <label
-        className="flex flex-col gap-2 text-sm font-medium"
+        className="field-label"
         htmlFor={`${idPrefix}-prompt`}
       >
         Question
         <textarea
           autoFocus={Boolean(activity)}
-          className="min-h-24 rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900 placeholder:text-gray-500"
+          className="input min-h-24 resize-y"
           id={`${idPrefix}-prompt`}
           maxLength={1000}
           onChange={(event) => setPromptText(event.target.value)}
@@ -162,19 +168,19 @@ function QuestionForm({
           required
           value={promptText}
         />
-        <span className="text-right text-xs font-normal text-gray-500">
+        <span className="num text-right text-xs font-normal text-faint">
           {promptText.length}/1000
         </span>
       </label>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <label
-          className="flex flex-col gap-2 text-sm font-medium"
+          className="field-label"
           htmlFor={`${idPrefix}-type`}
         >
           Answer format
           <select
-            className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
+            className="input"
             id={`${idPrefix}-type`}
             onChange={(event) =>
               setQuestionType(event.target.value as Activity["type"])
@@ -190,12 +196,12 @@ function QuestionForm({
         </label>
 
         <label
-          className="flex flex-col gap-2 text-sm font-medium"
+          className="field-label"
           htmlFor={`${idPrefix}-category`}
         >
           Insight category
           <select
-            className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
+            className="input"
             id={`${idPrefix}-category`}
             onChange={(event) =>
               setCategory(event.target.value as Activity["category"])
@@ -212,21 +218,21 @@ function QuestionForm({
       </div>
 
       {questionType === "rating" && (
-        <p className="rounded-md bg-blue-50 p-3 text-sm text-blue-900">
+        <p className="notice">
           Participants will answer on a 1–5 scale.
         </p>
       )}
 
       {questionType === "open_text" && (
-        <p className="rounded-md bg-blue-50 p-3 text-sm text-blue-900">
+        <p className="notice">
           Participants can enter a written response.
         </p>
       )}
 
       {needsOptions && (
         <fieldset className="flex flex-col gap-3">
-          <legend className="text-sm font-medium">Answer choices</legend>
-          <p className="text-xs text-gray-600">
+          <legend className="text-[13px] font-medium text-ink-2">Answer choices</legend>
+          <p className="text-xs text-muted">
             {questionType === "ranking"
               ? "Arrange choices in the order participants should see them."
               : "Participants can select one choice."}
@@ -235,7 +241,7 @@ function QuestionForm({
             <div className="flex items-center gap-2" key={`${idPrefix}-${index}`}>
               <span
                 aria-hidden="true"
-                className={`flex size-5 shrink-0 items-center justify-center rounded-full border border-gray-400 text-xs text-gray-600 ${
+                className={`flex size-5 shrink-0 items-center justify-center rounded-full border border-line-strong text-xs text-muted ${
                   questionType === "ranking" ? "font-semibold" : ""
                 }`}
               >
@@ -248,7 +254,7 @@ function QuestionForm({
                 Choice {index + 1}
               </label>
               <input
-                className="min-w-0 flex-1 rounded-md border border-gray-300 bg-white px-3 py-2 text-gray-900 placeholder:text-gray-500"
+                className="input min-w-0 flex-1"
                 id={`${idPrefix}-choice-${index}`}
                 maxLength={120}
                 onChange={(event) =>
@@ -264,7 +270,7 @@ function QuestionForm({
               />
               <button
                 aria-label={`Move choice ${index + 1} up`}
-                className="rounded-md border border-gray-300 px-2 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-40"
+                className="btn btn-secondary btn-icon"
                 disabled={index === 0}
                 onClick={() => moveOption(index, -1)}
                 type="button"
@@ -273,7 +279,7 @@ function QuestionForm({
               </button>
               <button
                 aria-label={`Move choice ${index + 1} down`}
-                className="rounded-md border border-gray-300 px-2 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-40"
+                className="btn btn-secondary btn-icon"
                 disabled={index === options.length - 1}
                 onClick={() => moveOption(index, 1)}
                 type="button"
@@ -282,7 +288,7 @@ function QuestionForm({
               </button>
               <button
                 aria-label={`Remove choice ${index + 1}`}
-                className="rounded-md border border-gray-300 px-2 py-2 text-sm text-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
+                className="btn btn-ghost btn-sm"
                 disabled={options.length <= 2}
                 onClick={() =>
                   setOptions((current) =>
@@ -296,7 +302,7 @@ function QuestionForm({
             </div>
           ))}
           <button
-            className="w-fit text-sm font-semibold text-blue-700"
+            className="link w-fit text-sm"
             onClick={() => setOptions((current) => [...current, ""])}
             type="button"
           >
@@ -306,14 +312,14 @@ function QuestionForm({
       )}
 
       {validationMessage && (
-        <p aria-live="polite" className="rounded-md bg-red-50 p-3 text-sm text-red-800">
+        <p aria-live="polite" className="notice notice-error">
           {validationMessage}
         </p>
       )}
 
       <div className="flex flex-wrap gap-3">
         <button
-          className="rounded-md bg-blue-700 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+          className="btn btn-primary"
           disabled={isSaving}
           type="submit"
         >
@@ -325,7 +331,7 @@ function QuestionForm({
         </button>
         {onCancel && (
           <button
-            className="rounded-md border border-gray-300 px-4 py-2 font-semibold"
+            className="btn btn-secondary"
             onClick={onCancel}
             type="button"
           >
@@ -627,12 +633,12 @@ export default function WorkshopEditor({
         }}
       >
         {activeDropIndex === slotIndex ? (
-          <div className="my-1 h-1.5 rounded-full bg-blue-600 shadow-sm" />
+          <div className="my-1 h-1 rounded-full bg-accent" />
         ) : (
           <div
             className={`my-1 h-3 rounded-md transition-colors ${
               draggedActivityId
-                ? "border border-dashed border-blue-200 bg-blue-50/50"
+                ? "border border-dashed border-accent/20 bg-accent-soft/50"
                 : ""
             }`}
           />
@@ -701,28 +707,20 @@ export default function WorkshopEditor({
     isLoading ||
     loadedForKey !== `${user?.id ?? ""}:${workshopId}`
   ) {
-    return (
-      <main className="mx-auto flex min-h-screen w-full max-w-4xl items-center px-6 py-12">
-        <p>Loading workshop...</p>
-      </main>
-    );
+    return <CenteredMessage>Loading workshop...</CenteredMessage>;
   }
 
   if (!user) {
-    return (
-      <main className="mx-auto flex min-h-screen w-full max-w-4xl items-center px-6 py-12">
-        <p>Returning to host sign in...</p>
-      </main>
-    );
+    return <CenteredMessage>Returning to host sign in...</CenteredMessage>;
   }
 
   if (!workshop) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-4xl flex-col gap-5 px-6 py-12">
-        <Link className="font-semibold text-blue-700" href="/host">
+      <main className="mx-auto flex min-h-screen w-full max-w-xl flex-col justify-center gap-4 bg-canvas px-6 py-12">
+        <Link className="link text-sm" href="/host">
           ← All workshops
         </Link>
-        <p aria-live="polite" className="rounded-md bg-gray-100 p-4">
+        <p aria-live="polite" className="notice notice-error">
           {message || "Workshop not found or you do not have access."}
         </p>
       </main>
@@ -730,49 +728,27 @@ export default function WorkshopEditor({
   }
 
   return (
-    <main className="mx-auto flex h-[100dvh] w-full max-w-5xl flex-col gap-4 overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
-      <header className="flex shrink-0 flex-wrap items-start justify-between gap-4">
-        <div>
-          <Link className="text-sm font-semibold text-blue-700" href="/host">
-            ← All workshops
-          </Link>
-          <p className="mt-3 text-sm font-semibold uppercase tracking-wide text-blue-700">
-            {workshop.status === "draft"
-              ? "Workshop preparation"
-              : workshop.status === "live"
-                ? "Live activity room"
-                : "Workshop ended"}
-          </p>
-          <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
-            {workshop.title}
-          </h1>
+    <div className="flex h-[100dvh] flex-col overflow-hidden bg-canvas">
+      <HostTopBar
+        actions={
           <Link
-            className="mt-2 inline-block text-sm font-semibold text-blue-800 underline"
+            className="btn btn-secondary btn-sm"
             href={`/host/${workshopId}/dashboard`}
           >
             Analysis dashboard
           </Link>
-          <p className="mt-1 text-sm capitalize text-gray-600">
-            {workshop.status}
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="hidden text-sm text-gray-600 sm:inline">
-            {user.email}
-          </span>
-          <button
-            className="rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold"
-            onClick={signOut}
-            type="button"
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
+        }
+        crumbs={[
+          { label: "← All workshops", href: "/host" },
+          { label: workshop.title },
+        ]}
+        email={user.email}
+        onSignOut={() => void signOut()}
+      />
 
-      <div
+      <main
         aria-label="Workshop editor"
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-gray-200 bg-white p-4 sm:p-6"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
         onDragOver={(event) => {
           if (!draggedActivityId || isReordering) {
             return;
@@ -790,71 +766,39 @@ export default function WorkshopEditor({
         }}
         role="region"
       >
+        <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
+        <div className="mb-8 flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {workshop.title}
+          </h1>
+          <StatusBadge status={workshop.status} />
+        </div>
+
         {message && (
           <p
             aria-live="polite"
-            className="mb-5 break-words rounded-md bg-gray-100 p-3 text-sm"
+            className="notice notice-error mb-6"
           >
             {message}
           </p>
         )}
 
-        <section
-          aria-labelledby="question-pacing-heading"
-          className="mb-6 rounded-lg border border-blue-100 bg-blue-50 p-4"
-        >
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_20rem] sm:items-end">
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        <div className="flex min-w-0 flex-col gap-6">
+        <section aria-labelledby="activity-plan-heading" className="panel">
+          <div className="panel-header">
             <div>
-              <h2
-                className="font-semibold"
-                id="question-pacing-heading"
-              >
-                Question pacing
-              </h2>
-              <p className="mt-1 text-sm text-gray-700">
-                Choose whether the host controls each question or participants
-                can move through the full list themselves.
-              </p>
-            </div>
-            <label
-              className="flex flex-col gap-2 text-sm font-medium"
-              htmlFor="question-pacing"
-            >
-              Default for new rooms
-              <select
-                className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
-                disabled={isSavingQuestionMode}
-                id="question-pacing"
-                onChange={(event) => {
-                  if (isQuestionMode(event.target.value)) {
-                    void saveQuestionMode(event.target.value);
-                  }
-                }}
-                value={workshop.question_mode}
-              >
-                <option value="host_paced">
-                  Host-paced: one question at a time
-                </option>
-                <option value="self_paced">
-                  Self-paced: all questions available
-                </option>
-              </select>
-            </label>
-          </div>
-          <p className="mt-2 text-xs text-gray-600">
-            Changing this setting does not affect a room that is already open.
-          </p>
-        </section>
-
-        <section aria-labelledby="activity-plan-heading">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-semibold" id="activity-plan-heading">
+              <h2 className="text-sm font-semibold" id="activity-plan-heading">
                 Activity plan
               </h2>
-              <p className="mt-1 text-sm text-gray-600">
-                {activities.length}{" "}
-                {activities.length === 1 ? "question" : "questions"} ·{" "}
+              <p className="mt-0.5 text-xs text-muted">
+                <span className="num">
+                  {activities.length}{" "}
+                  {activities.length === 1 ? "question" : "questions"}
+                </span>
+                <span aria-hidden className="mx-1.5 text-faint">
+                  /
+                </span>
                 {canEditActivities
                   ? "Drag a card between questions, or use the arrow controls."
                   : "The activity plan is locked while a question is running."}
@@ -862,13 +806,13 @@ export default function WorkshopEditor({
             </div>
             <div className="flex items-center gap-3">
               {isReordering && (
-                <span className="text-sm text-gray-600">
+                <span className="text-sm text-muted">
                   Saving order...
                 </span>
               )}
               {canEditActivities && (
                 <button
-                  className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+                  className="btn btn-primary btn-sm"
                   onClick={() =>
                     addQuestionSectionRef.current?.scrollIntoView({
                       behavior: "smooth",
@@ -884,19 +828,19 @@ export default function WorkshopEditor({
           </div>
 
           {activities.length === 0 ? (
-            <div className="mt-4 rounded-lg border border-dashed border-gray-300 p-5">
-              <p className="font-medium">Your activity plan is empty.</p>
-              <p className="mt-1 text-sm text-gray-600">
+            <div className="m-4 rounded-lg border border-dashed border-line-strong px-5 py-10 text-center">
+              <p className="text-sm font-medium">Your activity plan is empty.</p>
+              <p className="mt-1 text-sm text-muted">
                 Add your first question below.
               </p>
             </div>
           ) : (
-            <ol className="mt-4 flex flex-col gap-3">
+            <ol className="flex flex-col gap-2 p-3">
               {activities.map((activity, index) => (
                 <Fragment key={activity.id}>
                   {draggedActivityId && renderDropSlot(index)}
                   <li
-                    className={`cursor-grab rounded-lg border border-gray-200 p-4 transition-opacity active:cursor-grabbing ${
+                    className={`cursor-grab rounded-lg border border-line bg-surface p-3.5 transition-[opacity,border-color] hover:border-line-strong active:cursor-grabbing ${
                       draggedActivityId === activity.id ? "opacity-40" : ""
                     }`}
                     data-activity-id={activity.id}
@@ -928,7 +872,7 @@ export default function WorkshopEditor({
                   >
                     {editingId === activity.id ? (
                       <div className="flex flex-col gap-3">
-                        <h3 className="font-semibold">
+                        <h3 className="text-sm font-semibold">
                           Edit question {index + 1}
                         </h3>
                         <QuestionForm
@@ -941,10 +885,10 @@ export default function WorkshopEditor({
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-start gap-3">
-                        <div className="flex shrink-0 flex-col gap-1">
+                        <div className="flex shrink-0 flex-col gap-0.5">
                           <button
                             aria-label={`Move question ${index + 1} up`}
-                            className="rounded-md border border-gray-300 px-2 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-40"
+                            className="btn btn-ghost btn-icon"
                             disabled={
                               !canEditActivities ||
                               index === 0 ||
@@ -958,7 +902,7 @@ export default function WorkshopEditor({
                           </button>
                           <button
                             aria-label={`Move question ${index + 1} down`}
-                            className="rounded-md border border-gray-300 px-2 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-40"
+                            className="btn btn-ghost btn-icon"
                             disabled={
                               !canEditActivities ||
                               index === activities.length - 1 ||
@@ -972,33 +916,30 @@ export default function WorkshopEditor({
                           </button>
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="font-semibold">
-                            <span className="mr-2 text-gray-500">
-                              {index + 1}.
+                          <p className="font-medium leading-snug">
+                            <span className="num mr-2 text-faint">
+                              {index + 1}
                             </span>
                             {activity.prompt_text}
                           </p>
-                          <p className="mt-1 text-sm text-gray-600">
-                            {
-                              questionTypes.find(
-                                (item) => item.value === activity.type,
-                              )?.label
-                            }
-                            {" · "}
-                            {
-                              categories.find(
-                                (item) => item.value === activity.category,
-                              )?.label
-                            }
-                          </p>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                            <span>
+                              {
+                                questionTypes.find(
+                                  (item) => item.value === activity.type,
+                                )?.label
+                              }
+                            </span>
+                            <CategoryBadge category={activity.category} />
+                          </div>
                           {activity.type === "rating" && (
-                            <p className="mt-2 text-sm text-gray-600">
+                            <p className="mt-2 text-xs text-muted">
                               1–5 scale
                             </p>
                           )}
                           {getStringOptions(activity.options_json).length >
                             0 && (
-                            <ol className="mt-2 flex flex-col gap-1 text-sm text-gray-600">
+                            <ol className="mt-2.5 flex flex-col gap-1 text-sm text-ink-2">
                               {getStringOptions(activity.options_json).map(
                                 (option, optionIndex) => (
                                   <li
@@ -1008,14 +949,14 @@ export default function WorkshopEditor({
                                     {activity.type === "ranking" ? (
                                       <span
                                         aria-hidden="true"
-                                        className="flex size-5 shrink-0 items-center justify-center rounded-full border border-gray-400 text-xs"
+                                        className="num flex size-5 shrink-0 items-center justify-center rounded-md bg-canvas text-[11px] text-muted"
                                       >
                                         {optionIndex + 1}
                                       </span>
                                     ) : (
                                       <span
                                         aria-hidden="true"
-                                        className="size-4 shrink-0 rounded-full border border-gray-400"
+                                        className="size-3.5 shrink-0 rounded-full border border-line-strong"
                                       />
                                     )}
                                     <span>{option}</span>
@@ -1027,7 +968,7 @@ export default function WorkshopEditor({
                         </div>
                         <div className="flex shrink-0 gap-2">
                           <button
-                            className="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40"
+                            className="btn btn-secondary btn-sm"
                             disabled={
                               !canEditActivities ||
                               editingId !== null ||
@@ -1039,7 +980,7 @@ export default function WorkshopEditor({
                             Edit
                           </button>
                           <button
-                            className="rounded-md border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            className="btn btn-danger btn-sm"
                             disabled={
                               !canEditActivities ||
                               deletingId === activity.id ||
@@ -1066,13 +1007,13 @@ export default function WorkshopEditor({
         {canEditActivities && (
           <section
             aria-labelledby="add-question-heading"
-            className="mt-8 scroll-mt-4 border-t border-gray-200 pt-6"
+            className="panel scroll-mt-6 p-5"
             ref={addQuestionSectionRef}
           >
-            <h2 className="text-xl font-semibold" id="add-question-heading">
+            <h2 className="text-sm font-semibold" id="add-question-heading">
               Add a question
             </h2>
-            <p className="mb-4 mt-1 text-sm text-gray-600">
+            <p className="mb-5 mt-0.5 text-xs text-muted">
               New questions are added to the end of the activity plan.
             </p>
             <QuestionForm
@@ -1083,7 +1024,56 @@ export default function WorkshopEditor({
             />
           </section>
         )}
-      </div>
-    </main>
+        </div>
+        <section
+          aria-labelledby="question-pacing-heading"
+          className="panel p-5 lg:sticky lg:top-6"
+        >
+          <div className="flex flex-col gap-4">
+            <div>
+              <h2
+                className="text-sm font-semibold"
+                id="question-pacing-heading"
+              >
+                Question pacing
+              </h2>
+              <p className="mt-1 text-sm leading-relaxed text-muted">
+                Choose whether the host controls each question or participants
+                can move through the full list themselves.
+              </p>
+            </div>
+            <label
+              className="field-label"
+              htmlFor="question-pacing"
+            >
+              Default for new rooms
+              <select
+                className="input"
+                disabled={isSavingQuestionMode}
+                id="question-pacing"
+                onChange={(event) => {
+                  if (isQuestionMode(event.target.value)) {
+                    void saveQuestionMode(event.target.value);
+                  }
+                }}
+                value={workshop.question_mode}
+              >
+                <option value="host_paced">
+                  Host-paced: one question at a time
+                </option>
+                <option value="self_paced">
+                  Self-paced: all questions available
+                </option>
+              </select>
+            </label>
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-faint">
+            Changing this setting does not affect a room that is already open.
+          </p>
+        </section>
+        </div>
+        </div>
+      </main>
+    </div>
   );
 }
