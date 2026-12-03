@@ -11,8 +11,8 @@ analysis dashboard fill up exactly as they would in a real workshop.
 2. From the project root:
 
    ```bash
-   npm run simulate -- --room ABC123
-   # or
+   npm run simulate ABC123
+   # with options (works in PowerShell, cmd and bash)
    node mock-participants/simulate.mjs --room ABC123 --count 50
    ```
 

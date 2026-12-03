@@ -2,7 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { QRCodeSVG } from "qrcode.react";
 import ActivityResponseSummary from "@/components/activity-response-summary";
 import { requestRoomSummary } from "@/lib/request-room-summary";
@@ -51,6 +56,21 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
   const [participantCountError, setParticipantCountError] = useState("");
   const [isActionPending, setIsActionPending] = useState(false);
   const [message, setMessage] = useState("");
+  const [footerHeight, setFooterHeight] = useState(0);
+
+  // The room-code bar is fixed to the bottom of the screen and its height
+  // changes as it wraps, so pad the page by its real height to keep the
+  // content above it visible.
+  const footerRef = useCallback((node: HTMLElement | null) => {
+    if (!node) {
+      return;
+    }
+    const observer = new ResizeObserver(() =>
+      setFooterHeight(node.offsetHeight),
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   const userId = user?.id;
   const siteOrigin = useSyncExternalStore(
@@ -371,6 +391,11 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
       className={`mx-auto flex min-h-screen w-full max-w-4xl flex-col gap-6 px-5 py-6 sm:px-8 sm:py-10 ${
         currentActivity ? "pb-48" : ""
       }`}
+      style={
+        currentActivity && footerHeight > 0
+          ? { paddingBottom: footerHeight + 32 }
+          : undefined
+      }
     >
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -459,27 +484,10 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
                 />
               )}
             </section>
-            <div className="flex flex-wrap items-center gap-3">
-              {activeQuestionMode === "self_paced" ? (
-                <p className="mr-auto text-sm font-semibold text-gray-700">
-                  Participants can answer questions in any order.
-                </p>
-              ) : nextActivity ? (
-                <button
-                  className="rounded-md bg-blue-700 px-5 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
-                  disabled={isActionPending}
-                  onClick={() => void startActivity(nextActivity.id)}
-                  type="button"
-                >
-                  {isActionPending ? "Starting..." : "Next question"}
-                </button>
-              ) : (
-                <p className="mr-auto text-sm font-semibold text-gray-700">
-                  All questions are complete.
-                </p>
-              )}
-            </div>
-            <footer className="fixed inset-x-0 bottom-0 z-10 border-t border-gray-200 bg-white/95 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur">
+            <footer
+              className="fixed inset-x-0 bottom-0 z-10 border-t border-gray-200 bg-white/95 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur"
+              ref={footerRef}
+            >
               <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-4 px-5 py-3 sm:px-8">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold uppercase tracking-wide text-gray-600">
@@ -508,21 +516,41 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
                 </div>
                 {joinUrl && (
                   <QRCodeSVG
-                    className="shrink-0 rounded border border-gray-200 bg-white p-1"
+                    className="hidden shrink-0 rounded border border-gray-200 bg-white p-1 sm:block"
                     includeMargin
                     size={88}
                     title="Scan to join the workshop"
                     value={joinUrl}
                   />
                 )}
-                <button
-                  className="rounded-md border border-red-300 px-4 py-3 font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-                  disabled={isActionPending}
-                  onClick={() => void endRoom()}
-                  type="button"
-                >
-                  {isActionPending ? "Working..." : "End room"}
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  {activeQuestionMode === "self_paced" ? (
+                    <p className="max-w-48 text-sm font-semibold text-gray-700">
+                      Participants can answer questions in any order.
+                    </p>
+                  ) : nextActivity ? (
+                    <button
+                      className="rounded-md bg-blue-700 px-5 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                      disabled={isActionPending}
+                      onClick={() => void startActivity(nextActivity.id)}
+                      type="button"
+                    >
+                      {isActionPending ? "Starting..." : "Next question"}
+                    </button>
+                  ) : (
+                    <p className="text-sm font-semibold text-gray-700">
+                      All questions are complete.
+                    </p>
+                  )}
+                  <button
+                    className="rounded-md border border-red-300 px-4 py-3 font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+                    disabled={isActionPending}
+                    onClick={() => void endRoom()}
+                    type="button"
+                  >
+                    {isActionPending ? "Working..." : "End room"}
+                  </button>
+                </div>
               </div>
             </footer>
           </>

@@ -3,7 +3,7 @@
 // answering questions randomly, using the same RPCs as the real participant UI.
 //
 // Usage (from the project root):
-//   node mock-participants/simulate.mjs --room ABC123
+//   npm run simulate ABC123
 //   node mock-participants/simulate.mjs --room ABC123 --count 50 --skip-rate 0.1
 //
 // Run `node mock-participants/simulate.mjs --help` for all options.
@@ -19,7 +19,8 @@ const HELP = `
 Mock participants — simulate a room full of people answering questions.
 
 Options:
-  --room <CODE>        Six-character room code shown in the host room (required)
+  --room <CODE>        Six-character room code shown in the host room (required;
+                       can also be given on its own: npm run simulate ABC123)
   --count <n>          Number of participants to simulate (default 50)
   --skip-rate <0-1>    Chance a participant skips any given question (default 0.05)
   --min-delay <ms>     Shortest "thinking time" before answering (default 1500)
@@ -42,10 +43,19 @@ participants answer each new question as it appears.
 // ---------- args & env ----------
 
 function parseArgs(argv) {
-  const args = {};
+  const args = { _: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
-    if (!token.startsWith("--")) continue;
+    if (!token.startsWith("--")) {
+      // Bare values, e.g. the room code when a shell drops "--room".
+      args._.push(token);
+      continue;
+    }
+    const eq = token.indexOf("=");
+    if (eq > 2) {
+      args[token.slice(2, eq)] = token.slice(eq + 1);
+      continue;
+    }
     const key = token.slice(2);
     const next = argv[i + 1];
     if (next === undefined || next.startsWith("--")) {
@@ -81,7 +91,7 @@ if (args.help) {
 
 loadEnvFile();
 
-const roomCode = String(args.room ?? "").trim().toUpperCase();
+const roomCode = String(args.room ?? args._[0] ?? "").trim().toUpperCase();
 if (!/^[A-Z0-9]{6}$/.test(roomCode)) {
   console.error("Pass a six-character room code with --room. See --help.");
   process.exit(1);

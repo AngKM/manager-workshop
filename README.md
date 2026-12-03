@@ -26,7 +26,7 @@ The host-auth migration replaces the prototype's public access policies with own
 To test a room without real people, start a room from `/host` and run:
 
 ```bash
-npm run simulate -- --room ABC123
+npm run simulate ABC123
 ```
 
 This joins 50 anonymous mock participants who answer each question with random but plausible responses. See [`mock-participants/README.md`](mock-participants/README.md) for options.
