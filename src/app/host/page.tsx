@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { User } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
 
@@ -33,6 +34,13 @@ const categories: Activity["category"][] = [
 ];
 
 export default function HostPage() {
+  const [user, setUser] = useState<User | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [authMode, setAuthMode] = useState<"sign_in" | "sign_up">("sign_in");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+  const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [workshops, setWorkshops] = useState<Workshop[]>([]);
   const [selectedWorkshopId, setSelectedWorkshopId] = useState("");
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -46,8 +54,44 @@ export default function HostPage() {
   const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const currentUserId = useRef<string | null>(null);
 
   useEffect(() => {
+    let isMounted = true;
+    const supabase = createSupabaseBrowserClient();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!isMounted) {
+        return;
+      }
+
+      const nextUser = session?.user ?? null;
+      const nextUserId = nextUser?.id ?? null;
+
+      if (currentUserId.current !== nextUserId) {
+        currentUserId.current = nextUserId;
+        setWorkshops([]);
+        setSelectedWorkshopId("");
+        setActivities([]);
+        setIsLoading(true);
+      }
+
+      setUser(nextUser);
+      setIsAuthLoading(false);
+    });
+
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+
     let isMounted = true;
 
     async function loadWorkshops() {
@@ -85,10 +129,10 @@ export default function HostPage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [user]);
 
   useEffect(() => {
-    if (!selectedWorkshopId) {
+    if (!user || !selectedWorkshopId) {
       return;
     }
 
@@ -124,9 +168,71 @@ export default function HostPage() {
     return () => {
       isMounted = false;
     };
-  }, [selectedWorkshopId]);
+  }, [selectedWorkshopId, user]);
 
-  async function createWorkshop(event: React.FormEvent<HTMLFormElement>) {
+  async function handleAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsAuthenticating(true);
+    setAuthMessage("");
+
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const email = authEmail.trim();
+
+      if (authMode === "sign_up") {
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password: authPassword,
+          options: {
+            emailRedirectTo: `${window.location.origin}/host`,
+          },
+        });
+
+        if (error) {
+          throw error;
+        }
+
+        setAuthPassword("");
+        if (!data.session) {
+          setAuthMessage(
+            "Account created. Check your email to confirm it, then sign in.",
+          );
+        }
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password: authPassword,
+        });
+
+        if (error) {
+          throw error;
+        }
+
+        setAuthPassword("");
+      }
+    } catch (error) {
+      setAuthMessage(
+        error instanceof Error ? error.message : "Authentication failed.",
+      );
+    } finally {
+      setIsAuthenticating(false);
+    }
+  }
+
+  async function signOut() {
+    setMessage("");
+
+    try {
+      const { error } = await createSupabaseBrowserClient().auth.signOut();
+      if (error) {
+        throw error;
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not sign out.");
+    }
+  }
+
+  async function createWorkshop(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setIsSaving(true);
     setMessage("");
@@ -162,7 +268,7 @@ export default function HostPage() {
     }
   }
 
-  async function createQuestion(event: React.FormEvent<HTMLFormElement>) {
+  async function createQuestion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const options = optionText
@@ -225,16 +331,117 @@ export default function HostPage() {
   );
   const needsOptions = questionType === "poll" || questionType === "ranking";
 
+  if (isAuthLoading) {
+    return (
+      <main className="mx-auto flex min-h-screen w-full max-w-2xl items-center px-6 py-12">
+        <p>Loading host account...</p>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center gap-6 px-6 py-12">
+        <header>
+          <p className="text-sm font-semibold uppercase tracking-wide text-blue-700">
+            Lead+D Lab · Host workspace
+          </p>
+          <h1 className="mt-2 text-3xl font-bold">
+            {authMode === "sign_in" ? "Host sign in" : "Create a host account"}
+          </h1>
+          <p className="mt-3 text-gray-600">
+            Sign in to prepare workshops and manage your questions.
+          </p>
+        </header>
+
+        <form
+          className="flex flex-col gap-4 rounded-lg border border-gray-200 p-5"
+          onSubmit={handleAuth}
+        >
+          <label className="flex flex-col gap-2 text-sm font-medium" htmlFor="host-email">
+            Email
+            <input
+              autoComplete="email"
+              className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
+              id="host-email"
+              onChange={(event) => setAuthEmail(event.target.value)}
+              required
+              type="email"
+              value={authEmail}
+            />
+          </label>
+          <label className="flex flex-col gap-2 text-sm font-medium" htmlFor="host-password">
+            Password
+            <input
+              autoComplete={
+                authMode === "sign_up" ? "new-password" : "current-password"
+              }
+              className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
+              id="host-password"
+              minLength={8}
+              onChange={(event) => setAuthPassword(event.target.value)}
+              required
+              type="password"
+              value={authPassword}
+            />
+          </label>
+          <button
+            className="w-fit rounded-md bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-60"
+            disabled={isAuthenticating}
+            type="submit"
+          >
+            {isAuthenticating
+              ? "Please wait..."
+              : authMode === "sign_in"
+                ? "Sign in"
+                : "Create account"}
+          </button>
+        </form>
+
+        <button
+          className="w-fit font-semibold text-blue-700"
+          onClick={() => {
+            setAuthMode(authMode === "sign_in" ? "sign_up" : "sign_in");
+            setAuthMessage("");
+          }}
+          type="button"
+        >
+          {authMode === "sign_in"
+            ? "New host? Create an account"
+            : "Already have an account? Sign in"}
+        </button>
+
+        {authMessage && (
+          <p aria-live="polite" className="break-words rounded-md bg-gray-100 p-4">
+            {authMessage}
+          </p>
+        )}
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-4xl flex-col gap-8 px-6 py-12">
-      <header>
-        <p className="text-sm font-semibold uppercase tracking-wide text-blue-700">
-          Lead+D Lab · Host workspace
-        </p>
-        <h1 className="mt-2 text-3xl font-bold">Build your workshop</h1>
-        <p className="mt-3 text-gray-600">
-          Create a workshop, then add the questions you want managers to answer.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-wide text-blue-700">
+            Lead+D Lab · Host workspace
+          </p>
+          <h1 className="mt-2 text-3xl font-bold">Build your workshop</h1>
+          <p className="mt-3 text-gray-600">
+            Create a workshop, then add the questions you want managers to answer.
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-sm text-gray-600">{user.email}</span>
+          <button
+            className="rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold"
+            onClick={signOut}
+            type="button"
+          >
+            Sign out
+          </button>
+        </div>
       </header>
 
       <section className="grid gap-8 md:grid-cols-2">

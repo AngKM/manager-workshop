@@ -10,5 +10,12 @@ export function getSupabaseErrorMessage(error: {
     return "Supabase cannot find the workshop tables. Run supabase/migrations/001_init.sql in the Supabase SQL Editor. If the migration already succeeded, run NOTIFY pgrst, 'reload schema'; there, then retry.";
   }
 
+  if (
+    error.code === "42501" ||
+    /row-level security policy/i.test(error.message)
+  ) {
+    return "Host access was denied. Run supabase/migrations/002_host_auth.sql in the Supabase SQL Editor, then sign in again.";
+  }
+
   return error.message;
 }
