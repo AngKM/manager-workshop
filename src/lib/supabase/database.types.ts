@@ -16,6 +16,7 @@ export type Database = {
           title: string;
           status: "draft" | "live" | "ended";
           current_activity_id: string | null;
+          current_room_run_id: string | null;
           created_at: string;
           owner_id: string | null;
         };
@@ -25,6 +26,7 @@ export type Database = {
           title: string;
           status?: "draft" | "live" | "ended";
           current_activity_id?: string | null;
+          current_room_run_id?: string | null;
           created_at?: string;
           owner_id?: string | null;
         };
@@ -34,8 +36,39 @@ export type Database = {
           title?: string;
           status?: "draft" | "live" | "ended";
           current_activity_id?: string | null;
+          current_room_run_id?: string | null;
           created_at?: string;
           owner_id?: string | null;
+        };
+        Relationships: [];
+      };
+      activity_room_runs: {
+        Row: {
+          id: string;
+          session_id: string;
+          room_code: string;
+          status: "live" | "ended";
+          current_activity_id: string | null;
+          opened_at: string;
+          ended_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          session_id: string;
+          room_code: string;
+          status: "live" | "ended";
+          current_activity_id?: string | null;
+          opened_at?: string;
+          ended_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          session_id?: string;
+          room_code?: string;
+          status?: "live" | "ended";
+          current_activity_id?: string | null;
+          opened_at?: string;
+          ended_at?: string | null;
         };
         Relationships: [];
       };
@@ -76,6 +109,7 @@ export type Database = {
         Row: {
           id: string;
           session_id: string;
+          room_run_id: string;
           anon_token: string;
           joined_at: string;
           last_seen_at: string;
@@ -83,6 +117,7 @@ export type Database = {
         Insert: {
           id?: string;
           session_id: string;
+          room_run_id: string;
           anon_token: string;
           joined_at?: string;
           last_seen_at?: string;
@@ -90,6 +125,7 @@ export type Database = {
         Update: {
           id?: string;
           session_id?: string;
+          room_run_id?: string;
           anon_token?: string;
           joined_at?: string;
           last_seen_at?: string;
@@ -101,6 +137,7 @@ export type Database = {
           id: string;
           activity_id: string;
           participant_id: string;
+          room_run_id: string;
           payload_json: Json;
           submitted_at: string;
         };
@@ -108,6 +145,7 @@ export type Database = {
           id?: string;
           activity_id: string;
           participant_id: string;
+          room_run_id: string;
           payload_json: Json;
           submitted_at?: string;
         };
@@ -115,6 +153,7 @@ export type Database = {
           id?: string;
           activity_id?: string;
           participant_id?: string;
+          room_run_id?: string;
           payload_json?: Json;
           submitted_at?: string;
         };
@@ -154,7 +193,7 @@ export type Database = {
         Args: {
           p_session_id: string;
         };
-        Returns: string;
+        Returns: Json;
       };
       start_room_activity: {
         Args: {

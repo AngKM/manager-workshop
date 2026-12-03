@@ -22,6 +22,7 @@ type Workshop = {
   room_code: string;
   status: "draft" | "live" | "ended";
   current_activity_id: string | null;
+  current_room_run_id: string | null;
 };
 
 type Activity = {
@@ -59,6 +60,20 @@ function getStringOptions(value: Json) {
   }
 
   return value.filter((option): option is string => typeof option === "string");
+}
+
+function parseOpenedRoom(value: Json) {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value) ||
+    typeof value.room_code !== "string" ||
+    typeof value.room_run_id !== "string"
+  ) {
+    throw new Error("The server returned invalid room details.");
+  }
+
+  return { roomCode: value.room_code, roomRunId: value.room_run_id };
 }
 
 function QuestionForm({
@@ -391,7 +406,9 @@ export default function WorkshopEditor({
         const [workshopResult, activityResult] = await Promise.all([
           supabase
             .from("sessions")
-            .select("id, title, room_code, status, current_activity_id")
+            .select(
+              "id, title, room_code, status, current_activity_id, current_room_run_id",
+            )
             .eq("id", workshopId)
             .maybeSingle(),
           supabase
@@ -440,9 +457,15 @@ export default function WorkshopEditor({
   }, [userId, workshopId]);
 
   useEffect(() => {
-    if (!userId || workshop?.status !== "live") {
+    const roomRunId = workshop?.current_room_run_id;
+    if (
+      !userId ||
+      workshop?.status !== "live" ||
+      typeof roomRunId !== "string"
+    ) {
       return;
     }
+    const activeRoomRunId: string = roomRunId;
 
     let isMounted = true;
 
@@ -451,7 +474,7 @@ export default function WorkshopEditor({
         const { count, error } = await createSupabaseBrowserClient()
           .from("participants")
           .select("id", { count: "exact", head: true })
-          .eq("session_id", workshopId);
+          .eq("room_run_id", activeRoomRunId);
 
         if (error) {
           throw new Error(getSupabaseErrorMessage(error));
@@ -484,7 +507,7 @@ export default function WorkshopEditor({
       isMounted = false;
       window.clearInterval(intervalId);
     };
-  }, [userId, workshop?.status, workshopId]);
+  }, [userId, workshop?.current_room_run_id, workshop?.status, workshopId]);
 
   async function saveQuestion(draft: QuestionDraft, activityId?: string) {
     if (!canEditActivities) {
@@ -568,7 +591,8 @@ export default function WorkshopEditor({
       if (error) {
         throw new Error(getSupabaseErrorMessage(error));
       }
-      if (!/^[A-Z0-9]{6}$/.test(data)) {
+      const { roomCode, roomRunId } = parseOpenedRoom(data);
+      if (!/^[A-Z0-9]{6}$/.test(roomCode)) {
         throw new Error("The server returned an invalid room code.");
       }
 
@@ -576,13 +600,16 @@ export default function WorkshopEditor({
         current
           ? {
               ...current,
-              room_code: data,
+              room_code: roomCode,
               status: "live",
               current_activity_id: null,
+              current_room_run_id: roomRunId,
             }
           : current,
       );
-      setMessage("Room opened. Share the code or QR with participants.");
+      setParticipantCount(0);
+      setParticipantCountError("");
+      setMessage("New room opened. Share the code or QR with participants.");
     } catch (error) {
       setMessage(
         error instanceof Error ? error.message : "Could not open participant room.",
@@ -635,10 +662,14 @@ export default function WorkshopEditor({
 
       setWorkshop((current) =>
         current
-          ? { ...current, status: "ended", current_activity_id: null }
+          ? {
+              ...current,
+              status: "ended",
+              current_activity_id: null,
+            }
           : current,
       );
-      setMessage("Participant room ended.");
+      setMessage("Room ended. Its results are saved separately.");
     } catch (error) {
       setMessage(
         error instanceof Error ? error.message : "Could not end participant room.",
@@ -924,7 +955,7 @@ export default function WorkshopEditor({
           </p>
         )}
 
-        {workshop.status === "draft" && (
+        {(workshop.status === "draft" || workshop.status === "ended") && (
           <section
             aria-labelledby="participant-room-heading"
             className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-blue-200 bg-blue-50 p-4"
@@ -934,11 +965,14 @@ export default function WorkshopEditor({
                 className="text-lg font-semibold"
                 id="participant-room-heading"
               >
-                Participant room
+                {workshop.status === "draft"
+                  ? "Participant room"
+                  : "Start another room"}
               </h2>
               <p className="mt-1 text-sm text-gray-700">
-                Open the room to generate a six-character join code and QR.
-                Participants will wait here until you start an activity.
+                {workshop.status === "draft"
+                  ? "Open the room to generate a six-character join code and QR. Participants will wait here until you start an activity."
+                  : "Start a fresh room with a new code. Previous room responses remain saved separately."}
               </p>
             </div>
             <button
@@ -947,7 +981,11 @@ export default function WorkshopEditor({
               onClick={() => void openRoom()}
               type="button"
             >
-              {isRoomActionPending ? "Opening room..." : "Start Participant Room"}
+              {isRoomActionPending
+                ? "Opening room..."
+                : workshop.status === "draft"
+                  ? "Start Participant Room"
+                  : "Start New Room"}
             </button>
           </section>
         )}
@@ -1057,7 +1095,8 @@ export default function WorkshopEditor({
               Participant room ended
             </h2>
             <p className="mt-1 text-sm text-gray-700">
-              Participants can no longer join or submit responses.
+              Participants can no longer join or submit responses. The next
+              room will have a new code and separate results.
             </p>
           </section>
         )}

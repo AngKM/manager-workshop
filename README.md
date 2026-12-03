@@ -6,7 +6,7 @@ A prototype for collecting and surfacing live input during a first-time manager 
 
 ### Configure Supabase
 
-1. In the Supabase SQL Editor, run migrations `001_init.sql`, `002_host_auth.sql`, `003_activity_ordering.sql`, and `004_participant_rooms.sql` in order. If 001–003 have already run, run only 004.
+1. In the Supabase SQL Editor, run migrations `001_init.sql`, `002_host_auth.sql`, `003_activity_ordering.sql`, `004_participant_rooms.sql`, and `005_activity_room_runs.sql` in order. If migrations 001–004 have already run, run only 005.
 2. Copy `.env.example` to `.env.local` and fill in the project URL and publishable key from your Supabase project settings.
 3. Ensure the Email provider is enabled in Supabase Authentication, and allow `http://localhost:3000/host` as a redirect URL for email confirmation.
 4. Install dependencies and start Next.js:
@@ -19,7 +19,7 @@ A prototype for collecting and surfacing live input during a first-time manager 
 5. Open [http://localhost:3000/host](http://localhost:3000/host), create a host account, confirm your email if requested, then sign in. Create or open a workshop to prepare its questions. Open the participant room to generate a six-character join code and QR, then start the first activity when participants are ready. Participants join anonymously at `/join`; the host sees a live headcount.
 6. To prefill a demo workshop and four example questions, run `supabase/seed.sql` after creating the host account. Otherwise, create workshops from `/host`. To verify the database separately, sign in first, then open [http://localhost:3000/supabase-check](http://localhost:3000/supabase-check) and click **Test database read and write**.
 
-The host-auth migration replaces the prototype's public access policies with owner-based RLS. Host controls are owner-checked RPCs. Anonymous participants can only join an open room and submit a response to its current activity through the room RPCs; participant tokens are stored in browser local storage and do not require accounts.
+The host-auth migration replaces the prototype's public access policies with owner-based RLS. Host controls are owner-checked RPCs. Anonymous participants can only join an open room and submit a response to its current activity through the room RPCs; participant tokens are stored in browser local storage and do not require accounts. Each room launch creates a separate run, so repeat workshops have distinct join codes, participants, and responses. End the current room before starting another.
 
 ## Testing
 
