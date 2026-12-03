@@ -21,7 +21,7 @@ export type Database = {
         };
         Insert: {
           id?: string;
-          room_code: string;
+          room_code?: string;
           title: string;
           status?: "draft" | "live" | "ended";
           current_activity_id?: string | null;
@@ -123,6 +123,52 @@ export type Database = {
     };
     Views: { [_ in never]: never };
     Functions: {
+      generate_room_code: {
+        Args: Record<PropertyKey, never>;
+        Returns: string;
+      };
+      get_activity_room_state: {
+        Args: {
+          p_room_code: string;
+          p_anon_token: string;
+        };
+        Returns: Json;
+      };
+      join_activity_room: {
+        Args: {
+          p_room_code: string;
+          p_anon_token: string;
+        };
+        Returns: Json;
+      };
+      submit_activity_response: {
+        Args: {
+          p_room_code: string;
+          p_anon_token: string;
+          p_activity_id: string;
+          p_payload_json: Json;
+        };
+        Returns: undefined;
+      };
+      open_activity_room: {
+        Args: {
+          p_session_id: string;
+        };
+        Returns: string;
+      };
+      start_room_activity: {
+        Args: {
+          p_session_id: string;
+          p_activity_id: string;
+        };
+        Returns: undefined;
+      };
+      end_activity_room: {
+        Args: {
+          p_session_id: string;
+        };
+        Returns: undefined;
+      };
       reorder_activities: {
         Args: {
           p_session_id: string;

@@ -142,7 +142,6 @@ export default function HostPage() {
         .from("sessions")
         .insert({
           title: workshopTitle.trim(),
-          room_code: `LD-${crypto.randomUUID().slice(0, 6).toUpperCase()}`,
           status: "draft",
         })
         .select("id")
@@ -325,9 +324,11 @@ export default function HostPage() {
                   <span className="block text-lg font-semibold">
                     {workshop.title}
                   </span>
-                  <span className="mt-2 block text-sm text-gray-600">
-                    Room code: {workshop.room_code}
-                  </span>
+                  {workshop.status === "live" && (
+                    <span className="mt-2 block text-sm text-gray-600">
+                      Room code: {workshop.room_code}
+                    </span>
+                  )}
                   <span className="mt-1 block text-sm capitalize text-gray-600">
                     {workshop.status} · Manage activities →
                   </span>

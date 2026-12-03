@@ -5,6 +5,7 @@ type TestWorkshop = {
   title: string;
   room_code: string;
   status: "draft" | "live" | "ended";
+  current_activity_id: string | null;
 };
 
 type TestActivity = {
@@ -22,6 +23,8 @@ type MockState = {
   activities: TestActivity[];
   reorderCalls: string[][];
   createdWorkshopId: string | null;
+  participantTokens: string[];
+  responses: Record<string, unknown>;
 };
 
 const workshopId = "10000000-0000-4000-8000-000000000001";
@@ -53,13 +56,17 @@ async function mockSupabase(
   page: Page,
   initialWorkshops: TestWorkshop[] = [],
   initialActivities: TestActivity[] = [],
+  sharedState?: MockState,
 ) {
-  const state: MockState = {
-    workshops: [...initialWorkshops],
-    activities: [...initialActivities],
-    reorderCalls: [],
-    createdWorkshopId: null,
-  };
+  const state: MockState =
+    sharedState ?? {
+      workshops: [...initialWorkshops],
+      activities: [...initialActivities],
+      reorderCalls: [],
+      createdWorkshopId: null,
+      participantTokens: [],
+      responses: {},
+    };
   let nextId = 100;
 
   const user = {
@@ -111,6 +118,146 @@ async function mockSupabase(
       return;
     }
 
+    if (path.endsWith("/rest/v1/rpc/open_activity_room")) {
+      const body = (await request.postDataJSON()) as {
+        p_session_id: string;
+      };
+      const room = state.workshops.find(
+        (item) => item.id === body.p_session_id,
+      );
+      if (!room) {
+        await route.fulfill({ status: 404, json: { message: "Not found" } });
+        return;
+      }
+      room.status = "live";
+      room.current_activity_id = null;
+      room.room_code = "AB12CD";
+      await route.fulfill({ status: 200, json: room.room_code });
+      return;
+    }
+
+    if (path.endsWith("/rest/v1/rpc/start_room_activity")) {
+      const body = (await request.postDataJSON()) as {
+        p_session_id: string;
+        p_activity_id: string;
+      };
+      const room = state.workshops.find(
+        (item) => item.id === body.p_session_id,
+      );
+      if (!room || !state.activities.some((item) => item.id === body.p_activity_id)) {
+        await route.fulfill({ status: 404, json: { message: "Not found" } });
+        return;
+      }
+      room.current_activity_id = body.p_activity_id;
+      await route.fulfill({ status: 204 });
+      return;
+    }
+
+    if (path.endsWith("/rest/v1/rpc/end_activity_room")) {
+      const body = (await request.postDataJSON()) as { p_session_id: string };
+      const room = state.workshops.find(
+        (item) => item.id === body.p_session_id,
+      );
+      if (!room) {
+        await route.fulfill({ status: 404, json: { message: "Not found" } });
+        return;
+      }
+      room.status = "ended";
+      room.current_activity_id = null;
+      await route.fulfill({ status: 204 });
+      return;
+    }
+
+    if (path.endsWith("/rest/v1/rpc/join_activity_room")) {
+      const body = (await request.postDataJSON()) as {
+        p_room_code: string;
+        p_anon_token: string;
+      };
+      const room = state.workshops.find(
+        (item) => item.room_code === body.p_room_code,
+      );
+      if (!room || room.status !== "live") {
+        await route.fulfill({
+          status: 400,
+          json: { message: "Room not found or is not open" },
+        });
+        return;
+      }
+      const tokenKey = `${room.id}:${body.p_anon_token}`;
+      if (!state.participantTokens.includes(tokenKey)) {
+        state.participantTokens.push(tokenKey);
+      }
+      const currentActivity = state.activities.find(
+        (item) => item.id === room.current_activity_id,
+      );
+      await route.fulfill({
+        status: 200,
+        json: {
+          session_id: room.id,
+          title: room.title,
+          status: room.status,
+          activity: currentActivity ?? null,
+          response: currentActivity
+            ? state.responses[`${currentActivity.id}:${body.p_anon_token}`] ??
+              null
+            : null,
+        },
+      });
+      return;
+    }
+
+    if (path.endsWith("/rest/v1/rpc/get_activity_room_state")) {
+      const body = (await request.postDataJSON()) as {
+        p_room_code: string;
+        p_anon_token: string;
+      };
+      const room = state.workshops.find(
+        (item) => item.room_code === body.p_room_code,
+      );
+      if (
+        !room ||
+        !state.participantTokens.includes(
+          `${room.id}:${body.p_anon_token}`,
+        )
+      ) {
+        await route.fulfill({
+          status: 400,
+          json: { message: "Participant has not joined this room" },
+        });
+        return;
+      }
+      const currentActivity = state.activities.find(
+        (item) => item.id === room.current_activity_id,
+      );
+      await route.fulfill({
+        status: 200,
+        json: {
+          session_id: room.id,
+          title: room.title,
+          status: room.status,
+          activity: currentActivity ?? null,
+          response: currentActivity
+            ? state.responses[`${currentActivity.id}:${body.p_anon_token}`] ??
+              null
+            : null,
+        },
+      });
+      return;
+    }
+
+    if (path.endsWith("/rest/v1/rpc/submit_activity_response")) {
+      const body = (await request.postDataJSON()) as {
+        p_room_code: string;
+        p_anon_token: string;
+        p_activity_id: string;
+        p_payload_json: unknown;
+      };
+      state.responses[`${body.p_activity_id}:${body.p_anon_token}`] =
+        body.p_payload_json;
+      await route.fulfill({ status: 204 });
+      return;
+    }
+
     if (path.endsWith("/rest/v1/rpc/reorder_activities")) {
       const body = (await request.postDataJSON()) as {
         p_activity_ids: string[];
@@ -127,6 +274,23 @@ async function mockSupabase(
       return;
     }
 
+    if (path.endsWith("/rest/v1/participants") && method === "HEAD") {
+      const filter = url.searchParams.get("session_id");
+      const sessionId = filter?.slice(3);
+      const count = state.participantTokens.filter((tokenKey) =>
+        sessionId ? tokenKey.startsWith(`${sessionId}:`) : true,
+      ).length;
+      await route.fulfill({
+        status: 206,
+        headers: {
+          "access-control-expose-headers": "content-range",
+          "content-range":
+            count === 0 ? "*/0" : `0-${count - 1}/${count}`,
+        },
+      });
+      return;
+    }
+
     if (path.endsWith("/rest/v1/sessions")) {
       if (method === "GET") {
         const filter = url.searchParams.get("id");
@@ -139,7 +303,12 @@ async function mockSupabase(
 
       if (method === "POST") {
         const body = (await request.postDataJSON()) as Omit<TestWorkshop, "id">;
-        const created: TestWorkshop = { ...body, id: makeId(nextId++) };
+        const created: TestWorkshop = {
+          ...body,
+          id: makeId(nextId++),
+          room_code: "CD34EF",
+          current_activity_id: null,
+        };
         state.workshops.unshift(created);
         state.createdWorkshopId = created.id;
         await route.fulfill({ status: 201, json: { id: created.id } });
@@ -247,6 +416,138 @@ test("host can sign up, sign in, create a workshop, and sign out", async ({
   await expect(page.getByRole("heading", { name: "Host sign in" })).toBeVisible();
 });
 
+test("anonymous participants join by code and answer activities when started", async ({
+  page,
+  browser,
+}) => {
+  const workshop: TestWorkshop = {
+    id: workshopId,
+    title: "Anonymous workshop",
+    room_code: "OLD001",
+    status: "draft",
+    current_activity_id: null,
+  };
+  const state = await mockSupabase(page, [workshop], [
+    activity(makeId(1), 1, "What support would help?", "poll", [
+      "More coaching",
+      "Clear priorities",
+    ]),
+    activity(makeId(2), 2, "How confident do you feel?", "rating"),
+    activity(makeId(3), 3, "Rank these supports", "ranking", [
+      "Coaching",
+      "Resources",
+    ]),
+    activity(makeId(4), 4, "What should change?", "open_text"),
+  ]);
+
+  await signInAsHost(page);
+  await page.getByRole("link", { name: /Anonymous workshop/ }).click();
+  await expect(page.getByText("OLD001", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Open participant room" }).click();
+
+  const roomCode = "AB12CD";
+  await expect(
+    page.getByRole("region", { name: "Workshop editor" }).getByText(roomCode, {
+      exact: true,
+    }),
+  ).toBeVisible();
+  expect(roomCode).toMatch(/^[A-Z0-9]{6}$/);
+  await expect(
+    page.getByRole("img", { name: "Scan to join the workshop" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Open participant join page" }),
+  ).toHaveAttribute(
+    "href",
+    new URL(`/join?code=${roomCode}`, page.url()).toString(),
+  );
+  await expect(page.getByText("0 people joined")).toBeVisible();
+
+  const participantContext = await browser.newContext();
+  try {
+    const participantPage = await participantContext.newPage();
+    await mockSupabase(participantPage, [], [], state);
+    await participantPage.goto(`/join?code=${roomCode}`);
+    await expect(participantPage.getByLabel("Room code")).toHaveValue(roomCode);
+    await participantPage.getByRole("button", { name: "Join room" }).click();
+    await expect(
+      participantPage.getByText(
+        "Waiting for the host to start the first activity.",
+      ),
+    ).toBeVisible();
+    await expect(page.getByText("1 person joined")).toBeVisible({
+      timeout: 5000,
+    });
+
+    await page.getByRole("button", { name: "Start first activity" }).click();
+    await expect(
+      participantPage.getByRole("heading", {
+        name: "What support would help?",
+      }),
+    ).toBeVisible({ timeout: 5000 });
+    await participantPage.getByRole("radio", { name: "More coaching" }).check();
+    await participantPage.getByRole("button", { name: "Submit response" }).click();
+    await expect(
+      participantPage.getByText("Your response was submitted anonymously."),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Start next activity" }).click();
+    await expect(
+      participantPage.getByRole("heading", {
+        name: "How confident do you feel?",
+      }),
+    ).toBeVisible({ timeout: 5000 });
+    await participantPage.getByRole("button", { name: "4", exact: true }).click();
+    await participantPage.getByRole("button", { name: "Submit response" }).click();
+    await expect(
+      participantPage.getByText("Your response was submitted anonymously."),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Start next activity" }).click();
+    await expect(
+      participantPage.getByRole("heading", { name: "Rank these supports" }),
+    ).toBeVisible({ timeout: 5000 });
+    await participantPage.getByRole("button", { name: "Move Resources up" }).click();
+    await participantPage.getByRole("button", { name: "Submit response" }).click();
+    await expect(
+      participantPage.getByText("Your response was submitted anonymously."),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Start next activity" }).click();
+    await expect(
+      participantPage.getByRole("heading", { name: "What should change?" }),
+    ).toBeVisible({ timeout: 5000 });
+    await participantPage
+      .getByPlaceholder("Share what you think...")
+      .fill("Give managers more coaching time.");
+    await participantPage.getByRole("button", { name: "Submit response" }).click();
+    await expect(
+      participantPage.getByText("Your response was submitted anonymously."),
+    ).toBeVisible();
+
+    const token = state.participantTokens[0].split(":")[1];
+    expect(state.responses[`${makeId(1)}:${token}`]).toEqual({
+      choice: "More coaching",
+    });
+    expect(state.responses[`${makeId(2)}:${token}`]).toEqual({ value: 4 });
+    expect(state.responses[`${makeId(3)}:${token}`]).toEqual({
+      order: ["Resources", "Coaching"],
+    });
+    expect(state.responses[`${makeId(4)}:${token}`]).toEqual({
+      text: "Give managers more coaching time.",
+    });
+
+    await page.getByRole("button", { name: "End room" }).click();
+    await expect(
+      participantPage.getByRole("heading", {
+        name: "This workshop has ended",
+      }),
+    ).toBeVisible({ timeout: 5000 });
+  } finally {
+    await participantContext.close();
+  }
+});
+
 test("host can add, edit, reorder, and delete questions and choices", async ({
   page,
 }) => {
@@ -255,6 +556,7 @@ test("host can add, edit, reorder, and delete questions and choices", async ({
     title: "Demo workshop",
     room_code: "DEMO01",
     status: "draft",
+    current_activity_id: null,
   };
   const state = await mockSupabase(page, [workshop], [
     activity(makeId(1), 1, "What is your biggest challenge?"),
@@ -345,6 +647,7 @@ test("dragging highlights drop positions and auto-scrolls the activity plan", as
     title: "Long workshop",
     room_code: "LONG01",
     status: "draft",
+    current_activity_id: null,
   };
   const initialActivities = Array.from({ length: 12 }, (_, index) =>
     activity(makeId(index + 1), index + 1, `Question ${index + 1}`),

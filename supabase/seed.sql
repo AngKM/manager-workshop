@@ -65,12 +65,3 @@ on conflict (session_id, order_index) do update
       prompt_text = excluded.prompt_text,
       category = excluded.category,
       options_json = excluded.options_json;
-
-update public.sessions
-set current_activity_id = (
-  select id
-  from public.activities
-  where session_id = public.sessions.id
-    and order_index = 1
-)
-where room_code = 'LEAD30';

@@ -7,8 +7,10 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
 } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import type { Json } from "@/lib/supabase/database.types";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
@@ -19,6 +21,7 @@ type Workshop = {
   title: string;
   room_code: string;
   status: "draft" | "live" | "ended";
+  current_activity_id: string | null;
 };
 
 type Activity = {
@@ -352,8 +355,19 @@ export default function WorkshopEditor({
   const [activeDropIndex, setActiveDropIndex] = useState<number | null>(null);
   const [newFormKey, setNewFormKey] = useState(0);
   const [message, setMessage] = useState("");
+  const [participantCount, setParticipantCount] = useState<number | null>(null);
+  const [participantCountError, setParticipantCountError] = useState("");
+  const [isRoomActionPending, setIsRoomActionPending] = useState(false);
 
   const userId = user?.id;
+  const siteOrigin = useSyncExternalStore(
+    () => () => {},
+    () => window.location.origin,
+    () => "",
+  );
+  const canEditActivities =
+    workshop?.status === "draft" ||
+    (workshop?.status === "live" && workshop.current_activity_id === null);
 
   useEffect(() => {
     if (isAuthLoading || user) {
@@ -377,7 +391,7 @@ export default function WorkshopEditor({
         const [workshopResult, activityResult] = await Promise.all([
           supabase
             .from("sessions")
-            .select("id, title, room_code, status")
+            .select("id, title, room_code, status, current_activity_id")
             .eq("id", workshopId)
             .maybeSingle(),
           supabase
@@ -425,7 +439,59 @@ export default function WorkshopEditor({
     };
   }, [userId, workshopId]);
 
+  useEffect(() => {
+    if (!userId || workshop?.status !== "live") {
+      return;
+    }
+
+    let isMounted = true;
+
+    async function loadParticipantCount() {
+      try {
+        const { count, error } = await createSupabaseBrowserClient()
+          .from("participants")
+          .select("id", { count: "exact", head: true })
+          .eq("session_id", workshopId);
+
+        if (error) {
+          throw new Error(getSupabaseErrorMessage(error));
+        }
+        if (count === null) {
+          throw new Error("The participant count was not returned.");
+        }
+
+        if (isMounted) {
+          setParticipantCount(count);
+          setParticipantCountError("");
+        }
+      } catch (error) {
+        if (isMounted) {
+          setParticipantCountError(
+            error instanceof Error
+              ? error.message
+              : "Could not load participant count.",
+          );
+        }
+      }
+    }
+
+    void loadParticipantCount();
+    const intervalId = window.setInterval(() => {
+      void loadParticipantCount();
+    }, 2000);
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(intervalId);
+    };
+  }, [userId, workshop?.status, workshopId]);
+
   async function saveQuestion(draft: QuestionDraft, activityId?: string) {
+    if (!canEditActivities) {
+      setMessage("Questions cannot be changed after an activity starts.");
+      return false;
+    }
+
     setIsSaving(true);
     setMessage("");
 
@@ -490,7 +556,103 @@ export default function WorkshopEditor({
     }
   }
 
+  async function openRoom() {
+    setIsRoomActionPending(true);
+    setMessage("");
+
+    try {
+      const { data, error } = await createSupabaseBrowserClient().rpc(
+        "open_activity_room",
+        { p_session_id: workshopId },
+      );
+      if (error) {
+        throw new Error(getSupabaseErrorMessage(error));
+      }
+      if (!/^[A-Z0-9]{6}$/.test(data)) {
+        throw new Error("The server returned an invalid room code.");
+      }
+
+      setWorkshop((current) =>
+        current
+          ? {
+              ...current,
+              room_code: data,
+              status: "live",
+              current_activity_id: null,
+            }
+          : current,
+      );
+      setMessage("Room opened. Share the code or QR with participants.");
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Could not open participant room.",
+      );
+    } finally {
+      setIsRoomActionPending(false);
+    }
+  }
+
+  async function startRoomActivity(activityId: string) {
+    setIsRoomActionPending(true);
+    setMessage("");
+
+    try {
+      const { error } = await createSupabaseBrowserClient().rpc(
+        "start_room_activity",
+        { p_session_id: workshopId, p_activity_id: activityId },
+      );
+      if (error) {
+        throw new Error(getSupabaseErrorMessage(error));
+      }
+
+      setWorkshop((current) =>
+        current
+          ? { ...current, current_activity_id: activityId }
+          : current,
+      );
+      setMessage("Activity started. Participants can now respond.");
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Could not start activity.",
+      );
+    } finally {
+      setIsRoomActionPending(false);
+    }
+  }
+
+  async function endRoom() {
+    setIsRoomActionPending(true);
+    setMessage("");
+
+    try {
+      const { error } = await createSupabaseBrowserClient().rpc(
+        "end_activity_room",
+        { p_session_id: workshopId },
+      );
+      if (error) {
+        throw new Error(getSupabaseErrorMessage(error));
+      }
+
+      setWorkshop((current) =>
+        current
+          ? { ...current, status: "ended", current_activity_id: null }
+          : current,
+      );
+      setMessage("Participant room ended.");
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Could not end participant room.",
+      );
+    } finally {
+      setIsRoomActionPending(false);
+    }
+  }
+
   async function reorderQuestions(sourceId: string, dropIndex: number) {
+    if (!canEditActivities) {
+      setMessage("Questions cannot be reordered after an activity starts.");
+      return;
+    }
     const sourceIndex = activities.findIndex(
       (activity) => activity.id === sourceId,
     );
@@ -593,6 +755,11 @@ export default function WorkshopEditor({
   }
 
   async function deleteQuestion(activity: Activity) {
+    if (!canEditActivities) {
+      setMessage("Questions cannot be deleted after an activity starts.");
+      return;
+    }
+
     if (
       !window.confirm(
         "Delete this question? Any responses to it will also be deleted.",
@@ -675,6 +842,18 @@ export default function WorkshopEditor({
     );
   }
 
+  const currentActivityIndex = activities.findIndex(
+    (activity) => activity.id === workshop.current_activity_id,
+  );
+  const nextActivityIndex = workshop.current_activity_id
+    ? currentActivityIndex + 1
+    : 0;
+  const nextActivity = activities[nextActivityIndex];
+  const joinUrl =
+    siteOrigin && workshop.status === "live"
+      ? `${siteOrigin}/join?code=${encodeURIComponent(workshop.room_code)}`
+      : "";
+
   return (
     <main className="mx-auto flex h-[100dvh] w-full max-w-5xl flex-col gap-4 overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
       <header className="flex shrink-0 flex-wrap items-start justify-between gap-4">
@@ -683,14 +862,23 @@ export default function WorkshopEditor({
             ← All workshops
           </Link>
           <p className="mt-3 text-sm font-semibold uppercase tracking-wide text-blue-700">
-            Workshop preparation
+            {workshop.status === "draft"
+              ? "Workshop preparation"
+              : workshop.status === "live"
+                ? "Live activity room"
+                : "Workshop ended"}
           </p>
           <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
             {workshop.title}
           </h1>
           <p className="mt-1 text-sm text-gray-600">
-            Room code: <strong>{workshop.room_code}</strong> ·{" "}
-            <span className="capitalize">{workshop.status}</span>
+            {workshop.status === "live" ? (
+              <>
+                Join code: <strong>{workshop.room_code}</strong> · Live
+              </>
+            ) : (
+              <span className="capitalize">{workshop.status}</span>
+            )}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -736,6 +924,144 @@ export default function WorkshopEditor({
           </p>
         )}
 
+        {workshop.status === "draft" && (
+          <section
+            aria-labelledby="participant-room-heading"
+            className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-blue-200 bg-blue-50 p-4"
+          >
+            <div>
+              <h2
+                className="text-lg font-semibold"
+                id="participant-room-heading"
+              >
+                Participant room
+              </h2>
+              <p className="mt-1 text-sm text-gray-700">
+                Open the room to generate a six-character join code and QR.
+                Participants will wait here until you start an activity.
+              </p>
+            </div>
+            <button
+              className="rounded-md bg-blue-700 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={isRoomActionPending}
+              onClick={() => void openRoom()}
+              type="button"
+            >
+              {isRoomActionPending ? "Opening room..." : "Start Participant Room"}
+            </button>
+          </section>
+        )}
+
+        {workshop.status === "live" && (
+          <section
+            aria-labelledby="participant-room-heading"
+            className="mb-6 rounded-lg border border-blue-200 bg-blue-50 p-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-5">
+              <div>
+                <h2
+                  className="text-lg font-semibold"
+                  id="participant-room-heading"
+                >
+                  Participant room is open
+                </h2>
+                <p className="mt-2 text-sm text-gray-700">Join code</p>
+                <p className="text-4xl font-bold tracking-[0.2em] text-blue-900">
+                  {workshop.room_code}
+                </p>
+                <p aria-live="polite" className="mt-3 font-semibold">
+                  {participantCountError ||
+                    (participantCount === null
+                      ? "Loading participant count..."
+                      : `${participantCount} ${
+                          participantCount === 1 ? "person" : "people"
+                        } joined`)}
+                </p>
+                {joinUrl && (
+                  <a
+                    className="mt-2 inline-block text-sm font-semibold text-blue-800 underline"
+                    href={joinUrl}
+                  >
+                    Open participant join page
+                  </a>
+                )}
+              </div>
+              {joinUrl ? (
+                <QRCodeSVG
+                  className="rounded-md border border-gray-200 bg-white p-2"
+                  includeMargin
+                  size={176}
+                  title="Scan to join the workshop"
+                  value={joinUrl}
+                />
+              ) : (
+                <p className="text-sm text-gray-600">Preparing QR code...</p>
+              )}
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-blue-200 pt-4">
+              {workshop.current_activity_id && currentActivityIndex >= 0 ? (
+                <p className="mr-auto text-sm text-gray-700">
+                  Now running:{" "}
+                  <strong>
+                    {currentActivityIndex + 1}.{" "}
+                    {activities[currentActivityIndex].prompt_text}
+                  </strong>
+                </p>
+              ) : (
+                <p className="mr-auto text-sm text-gray-700">
+                  Participants are waiting for you to start an activity.
+                </p>
+              )}
+              {nextActivity ? (
+                <button
+                  className="rounded-md bg-blue-700 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={isRoomActionPending}
+                  onClick={() => void startRoomActivity(nextActivity.id)}
+                  type="button"
+                >
+                  {isRoomActionPending
+                    ? "Starting..."
+                    : workshop.current_activity_id
+                      ? "Start next activity"
+                      : "Start first activity"}
+                </button>
+              ) : (
+                <p className="text-sm text-gray-700">
+                  {activities.length === 0
+                    ? "Add a question before starting the first activity."
+                    : "All activities are complete."}
+                </p>
+              )}
+              <button
+                className="rounded-md border border-red-300 px-4 py-2 font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={isRoomActionPending}
+                onClick={() => void endRoom()}
+                type="button"
+              >
+                {isRoomActionPending ? "Working..." : "End room"}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {workshop.status === "ended" && (
+          <section
+            aria-labelledby="participant-room-heading"
+            className="mb-6 rounded-lg border border-gray-200 bg-gray-50 p-4"
+          >
+            <h2
+              className="text-lg font-semibold"
+              id="participant-room-heading"
+            >
+              Participant room ended
+            </h2>
+            <p className="mt-1 text-sm text-gray-700">
+              Participants can no longer join or submit responses.
+            </p>
+          </section>
+        )}
+
         <section aria-labelledby="activity-plan-heading">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
@@ -744,9 +1070,10 @@ export default function WorkshopEditor({
               </h2>
               <p className="mt-1 text-sm text-gray-600">
                 {activities.length}{" "}
-                {activities.length === 1 ? "question" : "questions"} · Drag a
-                card to the slot between questions. Drag near the top or bottom
-                edge to scroll; arrow controls are also available.
+                {activities.length === 1 ? "question" : "questions"} ·{" "}
+                {canEditActivities
+                  ? "Drag a card between questions, or use the arrow controls."
+                  : "The activity plan is locked while a question is running."}
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -755,18 +1082,20 @@ export default function WorkshopEditor({
                   Saving order...
                 </span>
               )}
-              <button
-                className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"
-                onClick={() =>
-                  addQuestionSectionRef.current?.scrollIntoView({
-                    behavior: "smooth",
-                    block: "start",
-                  })
-                }
-                type="button"
-              >
-                + Add question
-              </button>
+              {canEditActivities && (
+                <button
+                  className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+                  onClick={() =>
+                    addQuestionSectionRef.current?.scrollIntoView({
+                      behavior: "smooth",
+                      block: "start",
+                    })
+                  }
+                  type="button"
+                >
+                  + Add question
+                </button>
+              )}
             </div>
           </div>
 
@@ -788,7 +1117,10 @@ export default function WorkshopEditor({
                     }`}
                     data-activity-id={activity.id}
                     draggable={
-                      editingId === null && !isReordering && !isSaving
+                      canEditActivities &&
+                      editingId === null &&
+                      !isReordering &&
+                      !isSaving
                     }
                     onDragStart={(event) => {
                       if (
@@ -830,7 +1162,10 @@ export default function WorkshopEditor({
                             aria-label={`Move question ${index + 1} up`}
                             className="rounded-md border border-gray-300 px-2 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-40"
                             disabled={
-                              index === 0 || isReordering || editingId !== null
+                              !canEditActivities ||
+                              index === 0 ||
+                              isReordering ||
+                              editingId !== null
                             }
                             onClick={() => moveQuestion(index, -1)}
                             type="button"
@@ -841,6 +1176,7 @@ export default function WorkshopEditor({
                             aria-label={`Move question ${index + 1} down`}
                             className="rounded-md border border-gray-300 px-2 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-40"
                             disabled={
+                              !canEditActivities ||
                               index === activities.length - 1 ||
                               isReordering ||
                               editingId !== null
@@ -908,7 +1244,11 @@ export default function WorkshopEditor({
                         <div className="flex shrink-0 gap-2">
                           <button
                             className="rounded-md border border-gray-300 px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40"
-                            disabled={editingId !== null || isReordering}
+                            disabled={
+                              !canEditActivities ||
+                              editingId !== null ||
+                              isReordering
+                            }
                             onClick={() => setEditingId(activity.id)}
                             type="button"
                           >
@@ -917,7 +1257,9 @@ export default function WorkshopEditor({
                           <button
                             className="rounded-md border border-red-300 px-3 py-1.5 text-sm font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-40"
                             disabled={
-                              deletingId === activity.id || isReordering
+                              !canEditActivities ||
+                              deletingId === activity.id ||
+                              isReordering
                             }
                             onClick={() => void deleteQuestion(activity)}
                             type="button"
@@ -937,24 +1279,26 @@ export default function WorkshopEditor({
           )}
         </section>
 
-        <section
-          aria-labelledby="add-question-heading"
-          className="mt-8 scroll-mt-4 border-t border-gray-200 pt-6"
-          ref={addQuestionSectionRef}
-        >
-          <h2 className="text-xl font-semibold" id="add-question-heading">
-            Add a question
-          </h2>
-          <p className="mb-4 mt-1 text-sm text-gray-600">
-            New questions are added to the end of the activity plan.
-          </p>
-          <QuestionForm
-            key={newFormKey}
-            formKey={String(newFormKey)}
-            isSaving={isSaving}
-            onSave={saveQuestion}
-          />
-        </section>
+        {canEditActivities && (
+          <section
+            aria-labelledby="add-question-heading"
+            className="mt-8 scroll-mt-4 border-t border-gray-200 pt-6"
+            ref={addQuestionSectionRef}
+          >
+            <h2 className="text-xl font-semibold" id="add-question-heading">
+              Add a question
+            </h2>
+            <p className="mb-4 mt-1 text-sm text-gray-600">
+              New questions are added to the end of the activity plan.
+            </p>
+            <QuestionForm
+              key={newFormKey}
+              formKey={String(newFormKey)}
+              isSaving={isSaving}
+              onSave={saveQuestion}
+            />
+          </section>
+        )}
       </div>
     </main>
   );
