@@ -538,7 +538,8 @@ test("host can sign up, sign in, create a workshop, and sign out", async ({
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Your workshops" })).toBeVisible();
 
-  await page.getByLabel("Create a new workshop").fill("New Manager Lab");
+  await page.getByRole("button", { name: "New workshop" }).first().click();
+  await page.getByLabel("Workshop name").fill("New Manager Lab");
   await page.getByRole("button", { name: "Create workshop" }).click();
   await expect(page.getByRole("heading", { name: "Activity plan" })).toBeVisible();
   expect(state.createdWorkshopId).not.toBeNull();

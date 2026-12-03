@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
 import { useHostUser } from "@/lib/supabase/use-host-user";
@@ -31,6 +31,18 @@ export default function HostPage() {
   const [workshops, setWorkshops] = useState<Workshop[]>([]);
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [workshopTitle, setWorkshopTitle] = useState("");
+  const [createError, setCreateError] = useState("");
+  const createDialogRef = useRef<HTMLDialogElement>(null);
+
+  function openCreateDialog() {
+    setWorkshopTitle("");
+    setCreateError("");
+    createDialogRef.current?.showModal();
+  }
+
+  function closeCreateDialog() {
+    createDialogRef.current?.close();
+  }
   const [message, setMessage] = useState("");
   const [isCreatingWorkshop, setIsCreatingWorkshop] = useState(false);
   const [openingWorkshopId, setOpeningWorkshopId] = useState<string | null>(
@@ -144,7 +156,7 @@ export default function HostPage() {
   async function createWorkshop(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setIsCreatingWorkshop(true);
-    setMessage("");
+    setCreateError("");
 
     try {
       const { data, error } = await createSupabaseBrowserClient()
@@ -162,7 +174,7 @@ export default function HostPage() {
 
       router.push(`/host/${data.id}`);
     } catch (error) {
-      setMessage(
+      setCreateError(
         error instanceof Error ? error.message : "Could not create workshop.",
       );
     } finally {
@@ -335,31 +347,80 @@ export default function HostPage() {
               Create workshops, prepare activities, or start a participant room.
             </p>
           </div>
-          <form
-            className="flex w-full max-w-md items-end gap-2"
-            onSubmit={createWorkshop}
+          <button
+            className="btn btn-dark"
+            onClick={openCreateDialog}
+            type="button"
           >
-            <label className="field-label flex-1" htmlFor="workshop-title">
-              <span className="sr-only">Create a new workshop</span>
-              <input
-                className="input"
-                id="workshop-title"
-                maxLength={120}
-                onChange={(event) => setWorkshopTitle(event.target.value)}
-                placeholder="New workshop title"
-                required
-                value={workshopTitle}
-              />
-            </label>
-            <button
-              className="btn btn-dark"
-              disabled={isCreatingWorkshop}
-              type="submit"
-            >
-              {isCreatingWorkshop ? "Creating..." : "Create workshop"}
-            </button>
-          </form>
+            <span aria-hidden className="-ml-0.5 text-base leading-none">
+              +
+            </span>
+            New workshop
+          </button>
         </div>
+
+        <dialog
+          aria-labelledby="create-workshop-heading"
+          className="m-auto w-[calc(100%-2rem)] max-w-md rounded-xl border border-line bg-surface p-0 text-ink shadow-[0_24px_64px_rgb(16_24_40/0.18)] backdrop:bg-ink/30 backdrop:backdrop-blur-[2px]"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !isCreatingWorkshop) {
+              closeCreateDialog();
+            }
+          }}
+          onClose={() => setCreateError("")}
+          ref={createDialogRef}
+        >
+          <form className="flex flex-col" onSubmit={createWorkshop}>
+            <div className="px-6 pb-2 pt-6">
+              <h2
+                className="text-lg font-semibold tracking-tight"
+                id="create-workshop-heading"
+              >
+                Create a new workshop
+              </h2>
+              <p className="mt-1 text-sm text-muted">
+                You can add questions and choose pacing on the next screen.
+              </p>
+            </div>
+            <div className="px-6 py-4">
+              <label className="field-label" htmlFor="workshop-title">
+                Workshop name
+                <input
+                  autoFocus
+                  className="input"
+                  id="workshop-title"
+                  maxLength={120}
+                  onChange={(event) => setWorkshopTitle(event.target.value)}
+                  placeholder="e.g. First-Time Manager Lab, March cohort"
+                  required
+                  value={workshopTitle}
+                />
+              </label>
+              {createError && (
+                <p aria-live="polite" className="notice notice-error mt-3">
+                  {createError}
+                </p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 border-t border-line bg-canvas/60 px-6 py-3">
+              <button
+                className="btn btn-ghost"
+                disabled={isCreatingWorkshop}
+                onClick={closeCreateDialog}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                className="btn btn-dark"
+                disabled={isCreatingWorkshop || !workshopTitle.trim()}
+                type="submit"
+              >
+                {isCreatingWorkshop ? "Creating..." : "Create workshop"}
+              </button>
+            </div>
+          </form>
+        </dialog>
 
         {message && (
           <p aria-live="polite" className="notice notice-error">
@@ -387,8 +448,15 @@ export default function HostPage() {
             <div className="px-5 py-14 text-center">
               <p className="text-sm font-medium">No workshops yet</p>
               <p className="mt-1 text-sm text-muted">
-                Create one above to start preparing activities.
+                Create one to start preparing activities.
               </p>
+              <button
+                className="btn btn-secondary btn-sm mt-4"
+                onClick={openCreateDialog}
+                type="button"
+              >
+                New workshop
+              </button>
             </div>
           ) : (
             <ul className="divide-y divide-line">
