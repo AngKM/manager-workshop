@@ -708,6 +708,7 @@ export default function WorkshopEditor({
       </header>
 
       <div
+        aria-label="Workshop editor"
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl border border-gray-200 bg-white p-4 sm:p-6"
         onDragOver={(event) => {
           if (!draggedActivityId || isReordering) {
@@ -724,6 +725,7 @@ export default function WorkshopEditor({
             container.scrollTop += 16;
           }
         }}
+        role="region"
       >
         {message && (
           <p
@@ -784,6 +786,7 @@ export default function WorkshopEditor({
                     className={`cursor-grab rounded-lg border border-gray-200 p-4 transition-opacity active:cursor-grabbing ${
                       draggedActivityId === activity.id ? "opacity-40" : ""
                     }`}
+                    data-activity-id={activity.id}
                     draggable={
                       editingId === null && !isReordering && !isSaving
                     }

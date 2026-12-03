@@ -20,3 +20,14 @@ A prototype for collecting and surfacing live input during a first-time manager 
 6. To prefill a demo workshop and four example questions, run `supabase/seed.sql` after creating the host account. Otherwise, create workshops from `/host`. To verify the database separately, sign in first, then open [http://localhost:3000/supabase-check](http://localhost:3000/supabase-check) and click **Test database read and write**.
 
 The host-auth migration replaces the prototype's public access policies with owner-based RLS. Only signed-in hosts can access their workshops and activities. Participant access is not implemented yet.
+
+## Testing
+
+Install the Playwright browser once, then run the end-to-end suite:
+
+```bash
+npx playwright install chromium
+npm run test:e2e
+```
+
+The tests start a local Next.js server and mock Supabase requests, so they do not read or modify live project data.
