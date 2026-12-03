@@ -15,6 +15,8 @@ type TestRoomRun = {
   room_code: string;
   status: "live" | "ended";
   current_activity_id: string | null;
+  opened_at: string;
+  ended_at: string | null;
 };
 
 type TestActivity = {
@@ -151,6 +153,8 @@ async function mockSupabase(
         room_code: room.room_code,
         status: "live",
         current_activity_id: null,
+        opened_at: new Date().toISOString(),
+        ended_at: null,
       });
       await route.fulfill({
         status: 200,
@@ -202,6 +206,7 @@ async function mockSupabase(
       if (currentRun) {
         currentRun.status = "ended";
         currentRun.current_activity_id = null;
+        currentRun.ended_at = new Date().toISOString();
       }
       await route.fulfill({ status: 204 });
       return;
@@ -337,6 +342,38 @@ async function mockSupabase(
             count === 0 ? "*/0" : `0-${count - 1}/${count}`,
         },
       });
+      return;
+    }
+
+    if (path.endsWith("/rest/v1/responses") && method === "GET") {
+      const filter = url.searchParams.get("room_run_id");
+      const roomRunId = filter?.slice(3);
+      const rows = Object.entries(state.responses)
+        .map(([key, payload_json]) => {
+          const [runId, activityId] = key.split(":");
+          return {
+            id: key,
+            room_run_id: runId,
+            activity_id: activityId,
+            payload_json,
+            submitted_at: new Date().toISOString(),
+          };
+        })
+        .filter((response) => !roomRunId || response.room_run_id === roomRunId);
+      await route.fulfill({ status: 200, json: rows });
+      return;
+    }
+
+    if (
+      path.endsWith("/rest/v1/activity_room_runs") &&
+      method === "GET"
+    ) {
+      const filter = url.searchParams.get("session_id");
+      const sessionId = filter?.slice(3);
+      const rows = state.runs.filter(
+        (run) => !sessionId || run.session_id === sessionId,
+      );
+      await route.fulfill({ status: 200, json: rows });
       return;
     }
 
@@ -478,7 +515,7 @@ test("anonymous participants join by code and answer activities when started", a
     current_activity_id: null,
     current_room_run_id: null,
   };
-  const state = await mockSupabase(page, [workshop], [
+  const activities = [
     activity(makeId(1), 1, "What support would help?", "poll", [
       "More coaching",
       "Clear priorities",
@@ -489,14 +526,29 @@ test("anonymous participants join by code and answer activities when started", a
       "Resources",
     ]),
     activity(makeId(4), 4, "What should change?", "open_text"),
-  ]);
+  ];
+  activities[0].category = "strength";
+  activities[2].category = "blocker";
+  const state = await mockSupabase(page, [workshop], activities);
 
   await signInAsHost(page);
   await page.getByRole("button", { name: "Start room" }).click();
 
   const roomCode = "AB12CD";
+  const joinPageUrl = new URL(`/join?code=${roomCode}`, page.url()).toString();
   await expect(page).toHaveURL(`/host/${workshopId}/room`);
   await expect(page.getByRole("heading", { name: "Waiting room" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Edit activities" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("link", { name: "Analysis dashboard" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(
+      "To join this room, scan the QR code, or join the link below, or enter the JOIN CODE inside the main page.",
+    ),
+  ).toBeVisible();
   await expect(
     page.getByText("What support would help?", { exact: true }),
   ).toHaveCount(0);
@@ -509,13 +561,26 @@ test("anonymous participants join by code and answer activities when started", a
   await expect(
     page.getByRole("img", { name: "Scan to join the workshop" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Open participant join page" }),
-  ).toHaveAttribute(
-    "href",
-    new URL(`/join?code=${roomCode}`, page.url()).toString(),
+  const joinLink = page.getByRole("link", { name: joinPageUrl });
+  await expect(joinLink).toHaveAttribute("href", joinPageUrl);
+  const roomCodeBox = await page
+    .getByRole("region", { name: "Waiting room" })
+    .getByText(roomCode, { exact: true })
+    .boundingBox();
+  const joinLinkBox = await joinLink.boundingBox();
+  if (!roomCodeBox || !joinLinkBox) {
+    throw new Error("Could not locate the room code and join link.");
+  }
+  expect(joinLinkBox.y).toBeGreaterThanOrEqual(
+    roomCodeBox.y + roomCodeBox.height,
   );
   await expect(page.getByText("0 people joined")).toBeVisible();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy join link" }).click();
+  await expect(page.getByText("Join link copied.")).toBeVisible();
+  expect(
+    await page.evaluate(() => navigator.clipboard.readText()),
+  ).toBe(joinPageUrl);
 
   const participantContext = await browser.newContext();
   try {
@@ -535,6 +600,17 @@ test("anonymous participants join by code and answer activities when started", a
 
     await page.getByRole("button", { name: "Start first activity" }).click();
     await expect(
+      page.getByRole("heading", { name: "What support would help?" }),
+    ).toBeVisible();
+    await expect(
+      page.locator("footer").getByText(roomCode, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .locator("footer")
+        .getByRole("link", { name: joinPageUrl }),
+    ).toHaveAttribute("href", joinPageUrl);
+    await expect(
       participantPage.getByRole("heading", {
         name: "What support would help?",
       }),
@@ -546,8 +622,11 @@ test("anonymous participants join by code and answer activities when started", a
     await expect(
       participantPage.getByText("Response saved automatically."),
     ).toBeVisible();
+    await expect(page.getByText("1 response", { exact: true })).toBeVisible({
+      timeout: 5000,
+    });
 
-    await page.getByRole("button", { name: "Start next activity" }).click();
+    await page.getByRole("button", { name: "Next question" }).click();
     await expect(
       participantPage.getByRole("heading", {
         name: "How confident do you feel?",
@@ -558,7 +637,7 @@ test("anonymous participants join by code and answer activities when started", a
       participantPage.getByText("Response saved automatically."),
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "Start next activity" }).click();
+    await page.getByRole("button", { name: "Next question" }).click();
     await expect(
       participantPage.getByRole("heading", { name: "Rank these supports" }),
     ).toBeVisible({ timeout: 5000 });
@@ -586,7 +665,7 @@ test("anonymous participants join by code and answer activities when started", a
       participantPage.getByText("Response saved automatically."),
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "Start next activity" }).click();
+    await page.getByRole("button", { name: "Next question" }).click();
     await expect(
       participantPage.getByRole("heading", { name: "What should change?" }),
     ).toBeVisible({ timeout: 5000 });
@@ -625,7 +704,32 @@ test("anonymous participants join by code and answer activities when started", a
       }),
     ).toBeVisible({ timeout: 5000 });
 
-    await page.getByRole("link", { name: "Return to host home" }).click();
+    await page.getByRole("link", { name: "Analysis dashboard" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Anonymous workshop" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Strengths" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Challenges and gaps" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Organizational blockers" }),
+    ).toBeVisible();
+    await expect(page.getByText("Average rating: 4.0 / 5")).toBeVisible();
+    await expect(page.getByText("1 · 100%")).toBeVisible();
+    await expect(
+      page.getByText("Average rank 1.0 · 1 first-place"),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Give managers more coaching time."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Responses submitted").locator(".."),
+    ).toContainText("4");
+
+    await page.getByRole("link", { name: "← All workshops" }).click();
     await page.getByRole("button", { name: "Start new room" }).click();
     const nextRoomCode = "EF34GH";
     await expect(

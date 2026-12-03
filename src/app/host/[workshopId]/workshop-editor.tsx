@@ -709,6 +709,12 @@ export default function WorkshopEditor({
           <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
             {workshop.title}
           </h1>
+          <Link
+            className="mt-2 inline-block text-sm font-semibold text-blue-800 underline"
+            href={`/host/${workshopId}/dashboard`}
+          >
+            Analysis dashboard
+          </Link>
           <p className="mt-1 text-sm capitalize text-gray-600">
             {workshop.status}
           </p>
