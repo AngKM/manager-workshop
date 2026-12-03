@@ -27,6 +27,9 @@ export default function HostPage() {
   const [workshopTitle, setWorkshopTitle] = useState("");
   const [message, setMessage] = useState("");
   const [isCreatingWorkshop, setIsCreatingWorkshop] = useState(false);
+  const [openingWorkshopId, setOpeningWorkshopId] = useState<string | null>(
+    null,
+  );
 
   const userId = user?.id;
 
@@ -161,6 +164,56 @@ export default function HostPage() {
     }
   }
 
+  async function startRoom(workshop: Workshop) {
+    setOpeningWorkshopId(workshop.id);
+    setMessage("");
+
+    try {
+      const { data, error } = await createSupabaseBrowserClient().rpc(
+        "open_activity_room",
+        { p_session_id: workshop.id },
+      );
+      if (error) {
+        throw new Error(getSupabaseErrorMessage(error));
+      }
+      if (
+        typeof data !== "object" ||
+        data === null ||
+        Array.isArray(data)
+      ) {
+        throw new Error("The server returned invalid room details.");
+      }
+      const roomCode = data.room_code;
+      const roomRunId = data.room_run_id;
+      if (
+        typeof roomCode !== "string" ||
+        !/^[A-Z0-9]{6}$/.test(roomCode) ||
+        typeof roomRunId !== "string"
+      ) {
+        throw new Error("The server returned invalid room details.");
+      }
+
+      setWorkshops((current) =>
+        current.map((item) =>
+          item.id === workshop.id
+            ? {
+                ...item,
+                room_code: roomCode,
+                status: "live",
+              }
+            : item,
+        ),
+      );
+      router.push(`/host/${workshop.id}/room`);
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Could not start a room.",
+      );
+    } finally {
+      setOpeningWorkshopId(null);
+    }
+  }
+
   if (isAuthLoading) {
     return (
       <main className="mx-auto flex min-h-screen w-full max-w-2xl items-center px-6 py-12">
@@ -263,7 +316,7 @@ export default function HostPage() {
           </p>
           <h1 className="mt-2 text-3xl font-bold">Your workshops</h1>
           <p className="mt-3 text-gray-600">
-            Create a workshop or open one to prepare its activities.
+            Create workshops, prepare activities, or start a participant room.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -317,22 +370,51 @@ export default function HostPage() {
           <ul className="mt-4 grid gap-4 sm:grid-cols-2">
             {visibleWorkshops.map((workshop) => (
               <li key={workshop.id}>
-                <Link
-                  className="block rounded-lg border border-gray-200 p-5 transition hover:border-blue-500 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700"
-                  href={`/host/${workshop.id}`}
-                >
-                  <span className="block text-lg font-semibold">
+                <article className="rounded-lg border border-gray-200 p-5">
+                  <Link
+                    className="text-lg font-semibold text-blue-800 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
+                    href={`/host/${workshop.id}`}
+                  >
                     {workshop.title}
-                  </span>
+                  </Link>
                   {workshop.status === "live" && (
                     <span className="mt-2 block text-sm text-gray-600">
                       Room code: {workshop.room_code}
                     </span>
                   )}
                   <span className="mt-1 block text-sm capitalize text-gray-600">
-                    {workshop.status} · Manage activities →
+                    {workshop.status}
                   </span>
-                </Link>
+                  <div className="mt-4 flex flex-wrap gap-3">
+                    <Link
+                      className="rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold hover:bg-gray-50"
+                      href={`/host/${workshop.id}`}
+                    >
+                      Manage activities
+                    </Link>
+                    {workshop.status === "live" ? (
+                      <Link
+                        className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+                        href={`/host/${workshop.id}/room`}
+                      >
+                        Continue live room
+                      </Link>
+                    ) : (
+                      <button
+                        className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
+                        disabled={openingWorkshopId !== null}
+                        onClick={() => void startRoom(workshop)}
+                        type="button"
+                      >
+                        {openingWorkshopId === workshop.id
+                          ? "Starting room..."
+                          : workshop.status === "ended"
+                            ? "Start new room"
+                            : "Start room"}
+                      </button>
+                    )}
+                  </div>
+                </article>
               </li>
             ))}
           </ul>

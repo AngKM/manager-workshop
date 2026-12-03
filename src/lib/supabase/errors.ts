@@ -14,7 +14,7 @@ export function getSupabaseErrorMessage(error: {
     error.code === "42501" ||
     /row-level security policy/i.test(error.message)
   ) {
-    return "Host access was denied. Run supabase/migrations/002_host_auth.sql in the Supabase SQL Editor, then sign in again.";
+    return "We couldn't verify your host access. Please sign in with the account that owns this workshop and try again.";
   }
 
   if (

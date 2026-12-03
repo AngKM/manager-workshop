@@ -7,10 +7,8 @@ import {
   useEffect,
   useRef,
   useState,
-  useSyncExternalStore,
   type FormEvent,
 } from "react";
-import { QRCodeSVG } from "qrcode.react";
 import type { Json } from "@/lib/supabase/database.types";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
@@ -19,10 +17,8 @@ import { useHostUser } from "@/lib/supabase/use-host-user";
 type Workshop = {
   id: string;
   title: string;
-  room_code: string;
   status: "draft" | "live" | "ended";
   current_activity_id: string | null;
-  current_room_run_id: string | null;
 };
 
 type Activity = {
@@ -60,20 +56,6 @@ function getStringOptions(value: Json) {
   }
 
   return value.filter((option): option is string => typeof option === "string");
-}
-
-function parseOpenedRoom(value: Json) {
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    Array.isArray(value) ||
-    typeof value.room_code !== "string" ||
-    typeof value.room_run_id !== "string"
-  ) {
-    throw new Error("The server returned invalid room details.");
-  }
-
-  return { roomCode: value.room_code, roomRunId: value.room_run_id };
 }
 
 function QuestionForm({
@@ -370,16 +352,8 @@ export default function WorkshopEditor({
   const [activeDropIndex, setActiveDropIndex] = useState<number | null>(null);
   const [newFormKey, setNewFormKey] = useState(0);
   const [message, setMessage] = useState("");
-  const [participantCount, setParticipantCount] = useState<number | null>(null);
-  const [participantCountError, setParticipantCountError] = useState("");
-  const [isRoomActionPending, setIsRoomActionPending] = useState(false);
 
   const userId = user?.id;
-  const siteOrigin = useSyncExternalStore(
-    () => () => {},
-    () => window.location.origin,
-    () => "",
-  );
   const canEditActivities =
     workshop?.status === "draft" ||
     (workshop?.status === "live" && workshop.current_activity_id === null);
@@ -406,9 +380,7 @@ export default function WorkshopEditor({
         const [workshopResult, activityResult] = await Promise.all([
           supabase
             .from("sessions")
-            .select(
-              "id, title, room_code, status, current_activity_id, current_room_run_id",
-            )
+            .select("id, title, status, current_activity_id")
             .eq("id", workshopId)
             .maybeSingle(),
           supabase
@@ -455,59 +427,6 @@ export default function WorkshopEditor({
       isMounted = false;
     };
   }, [userId, workshopId]);
-
-  useEffect(() => {
-    const roomRunId = workshop?.current_room_run_id;
-    if (
-      !userId ||
-      workshop?.status !== "live" ||
-      typeof roomRunId !== "string"
-    ) {
-      return;
-    }
-    const activeRoomRunId: string = roomRunId;
-
-    let isMounted = true;
-
-    async function loadParticipantCount() {
-      try {
-        const { count, error } = await createSupabaseBrowserClient()
-          .from("participants")
-          .select("id", { count: "exact", head: true })
-          .eq("room_run_id", activeRoomRunId);
-
-        if (error) {
-          throw new Error(getSupabaseErrorMessage(error));
-        }
-        if (count === null) {
-          throw new Error("The participant count was not returned.");
-        }
-
-        if (isMounted) {
-          setParticipantCount(count);
-          setParticipantCountError("");
-        }
-      } catch (error) {
-        if (isMounted) {
-          setParticipantCountError(
-            error instanceof Error
-              ? error.message
-              : "Could not load participant count.",
-          );
-        }
-      }
-    }
-
-    void loadParticipantCount();
-    const intervalId = window.setInterval(() => {
-      void loadParticipantCount();
-    }, 2000);
-
-    return () => {
-      isMounted = false;
-      window.clearInterval(intervalId);
-    };
-  }, [userId, workshop?.current_room_run_id, workshop?.status, workshopId]);
 
   async function saveQuestion(draft: QuestionDraft, activityId?: string) {
     if (!canEditActivities) {
@@ -576,106 +495,6 @@ export default function WorkshopEditor({
       return false;
     } finally {
       setIsSaving(false);
-    }
-  }
-
-  async function openRoom() {
-    setIsRoomActionPending(true);
-    setMessage("");
-
-    try {
-      const { data, error } = await createSupabaseBrowserClient().rpc(
-        "open_activity_room",
-        { p_session_id: workshopId },
-      );
-      if (error) {
-        throw new Error(getSupabaseErrorMessage(error));
-      }
-      const { roomCode, roomRunId } = parseOpenedRoom(data);
-      if (!/^[A-Z0-9]{6}$/.test(roomCode)) {
-        throw new Error("The server returned an invalid room code.");
-      }
-
-      setWorkshop((current) =>
-        current
-          ? {
-              ...current,
-              room_code: roomCode,
-              status: "live",
-              current_activity_id: null,
-              current_room_run_id: roomRunId,
-            }
-          : current,
-      );
-      setParticipantCount(0);
-      setParticipantCountError("");
-      setMessage("New room opened. Share the code or QR with participants.");
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Could not open participant room.",
-      );
-    } finally {
-      setIsRoomActionPending(false);
-    }
-  }
-
-  async function startRoomActivity(activityId: string) {
-    setIsRoomActionPending(true);
-    setMessage("");
-
-    try {
-      const { error } = await createSupabaseBrowserClient().rpc(
-        "start_room_activity",
-        { p_session_id: workshopId, p_activity_id: activityId },
-      );
-      if (error) {
-        throw new Error(getSupabaseErrorMessage(error));
-      }
-
-      setWorkshop((current) =>
-        current
-          ? { ...current, current_activity_id: activityId }
-          : current,
-      );
-      setMessage("Activity started. Participants can now respond.");
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Could not start activity.",
-      );
-    } finally {
-      setIsRoomActionPending(false);
-    }
-  }
-
-  async function endRoom() {
-    setIsRoomActionPending(true);
-    setMessage("");
-
-    try {
-      const { error } = await createSupabaseBrowserClient().rpc(
-        "end_activity_room",
-        { p_session_id: workshopId },
-      );
-      if (error) {
-        throw new Error(getSupabaseErrorMessage(error));
-      }
-
-      setWorkshop((current) =>
-        current
-          ? {
-              ...current,
-              status: "ended",
-              current_activity_id: null,
-            }
-          : current,
-      );
-      setMessage("Room ended. Its results are saved separately.");
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Could not end participant room.",
-      );
-    } finally {
-      setIsRoomActionPending(false);
     }
   }
 
@@ -873,18 +692,6 @@ export default function WorkshopEditor({
     );
   }
 
-  const currentActivityIndex = activities.findIndex(
-    (activity) => activity.id === workshop.current_activity_id,
-  );
-  const nextActivityIndex = workshop.current_activity_id
-    ? currentActivityIndex + 1
-    : 0;
-  const nextActivity = activities[nextActivityIndex];
-  const joinUrl =
-    siteOrigin && workshop.status === "live"
-      ? `${siteOrigin}/join?code=${encodeURIComponent(workshop.room_code)}`
-      : "";
-
   return (
     <main className="mx-auto flex h-[100dvh] w-full max-w-5xl flex-col gap-4 overflow-hidden px-4 py-4 sm:px-6 sm:py-6">
       <header className="flex shrink-0 flex-wrap items-start justify-between gap-4">
@@ -902,14 +709,8 @@ export default function WorkshopEditor({
           <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
             {workshop.title}
           </h1>
-          <p className="mt-1 text-sm text-gray-600">
-            {workshop.status === "live" ? (
-              <>
-                Join code: <strong>{workshop.room_code}</strong> · Live
-              </>
-            ) : (
-              <span className="capitalize">{workshop.status}</span>
-            )}
+          <p className="mt-1 text-sm capitalize text-gray-600">
+            {workshop.status}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -953,152 +754,6 @@ export default function WorkshopEditor({
           >
             {message}
           </p>
-        )}
-
-        {(workshop.status === "draft" || workshop.status === "ended") && (
-          <section
-            aria-labelledby="participant-room-heading"
-            className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-blue-200 bg-blue-50 p-4"
-          >
-            <div>
-              <h2
-                className="text-lg font-semibold"
-                id="participant-room-heading"
-              >
-                {workshop.status === "draft"
-                  ? "Participant room"
-                  : "Start another room"}
-              </h2>
-              <p className="mt-1 text-sm text-gray-700">
-                {workshop.status === "draft"
-                  ? "Open the room to generate a six-character join code and QR. Participants will wait here until you start an activity."
-                  : "Start a fresh room with a new code. Previous room responses remain saved separately."}
-              </p>
-            </div>
-            <button
-              className="rounded-md bg-blue-700 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
-              disabled={isRoomActionPending}
-              onClick={() => void openRoom()}
-              type="button"
-            >
-              {isRoomActionPending
-                ? "Opening room..."
-                : workshop.status === "draft"
-                  ? "Start Participant Room"
-                  : "Start New Room"}
-            </button>
-          </section>
-        )}
-
-        {workshop.status === "live" && (
-          <section
-            aria-labelledby="participant-room-heading"
-            className="mb-6 rounded-lg border border-blue-200 bg-blue-50 p-4"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-5">
-              <div>
-                <h2
-                  className="text-lg font-semibold"
-                  id="participant-room-heading"
-                >
-                  Participant room is open
-                </h2>
-                <p className="mt-2 text-sm text-gray-700">Join code</p>
-                <p className="text-4xl font-bold tracking-[0.2em] text-blue-900">
-                  {workshop.room_code}
-                </p>
-                <p aria-live="polite" className="mt-3 font-semibold">
-                  {participantCountError ||
-                    (participantCount === null
-                      ? "Loading participant count..."
-                      : `${participantCount} ${
-                          participantCount === 1 ? "person" : "people"
-                        } joined`)}
-                </p>
-                {joinUrl && (
-                  <a
-                    className="mt-2 inline-block text-sm font-semibold text-blue-800 underline"
-                    href={joinUrl}
-                  >
-                    Open participant join page
-                  </a>
-                )}
-              </div>
-              {joinUrl ? (
-                <QRCodeSVG
-                  className="rounded-md border border-gray-200 bg-white p-2"
-                  includeMargin
-                  size={176}
-                  title="Scan to join the workshop"
-                  value={joinUrl}
-                />
-              ) : (
-                <p className="text-sm text-gray-600">Preparing QR code...</p>
-              )}
-            </div>
-
-            <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-blue-200 pt-4">
-              {workshop.current_activity_id && currentActivityIndex >= 0 ? (
-                <p className="mr-auto text-sm text-gray-700">
-                  Now running:{" "}
-                  <strong>
-                    {currentActivityIndex + 1}.{" "}
-                    {activities[currentActivityIndex].prompt_text}
-                  </strong>
-                </p>
-              ) : (
-                <p className="mr-auto text-sm text-gray-700">
-                  Participants are waiting for you to start an activity.
-                </p>
-              )}
-              {nextActivity ? (
-                <button
-                  className="rounded-md bg-blue-700 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
-                  disabled={isRoomActionPending}
-                  onClick={() => void startRoomActivity(nextActivity.id)}
-                  type="button"
-                >
-                  {isRoomActionPending
-                    ? "Starting..."
-                    : workshop.current_activity_id
-                      ? "Start next activity"
-                      : "Start first activity"}
-                </button>
-              ) : (
-                <p className="text-sm text-gray-700">
-                  {activities.length === 0
-                    ? "Add a question before starting the first activity."
-                    : "All activities are complete."}
-                </p>
-              )}
-              <button
-                className="rounded-md border border-red-300 px-4 py-2 font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-                disabled={isRoomActionPending}
-                onClick={() => void endRoom()}
-                type="button"
-              >
-                {isRoomActionPending ? "Working..." : "End room"}
-              </button>
-            </div>
-          </section>
-        )}
-
-        {workshop.status === "ended" && (
-          <section
-            aria-labelledby="participant-room-heading"
-            className="mb-6 rounded-lg border border-gray-200 bg-gray-50 p-4"
-          >
-            <h2
-              className="text-lg font-semibold"
-              id="participant-room-heading"
-            >
-              Participant room ended
-            </h2>
-            <p className="mt-1 text-sm text-gray-700">
-              Participants can no longer join or submit responses. The next
-              room will have a new code and separate results.
-            </p>
-          </section>
         )}
 
         <section aria-labelledby="activity-plan-heading">

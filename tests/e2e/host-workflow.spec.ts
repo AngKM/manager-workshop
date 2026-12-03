@@ -492,13 +492,16 @@ test("anonymous participants join by code and answer activities when started", a
   ]);
 
   await signInAsHost(page);
-  await page.getByRole("link", { name: /Anonymous workshop/ }).click();
-  await expect(page.getByText("OLD001", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Start Participant Room" }).click();
+  await page.getByRole("button", { name: "Start room" }).click();
 
   const roomCode = "AB12CD";
+  await expect(page).toHaveURL(`/host/${workshopId}/room`);
+  await expect(page.getByRole("heading", { name: "Waiting room" })).toBeVisible();
   await expect(
-    page.getByRole("region", { name: "Workshop editor" }).getByText(roomCode, {
+    page.getByText("What support would help?", { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Waiting room" }).getByText(roomCode, {
       exact: true,
     }),
   ).toBeVisible();
@@ -536,10 +539,12 @@ test("anonymous participants join by code and answer activities when started", a
         name: "What support would help?",
       }),
     ).toBeVisible({ timeout: 5000 });
-    await participantPage.getByRole("radio", { name: "More coaching" }).check();
-    await participantPage.getByRole("button", { name: "Submit response" }).click();
     await expect(
-      participantPage.getByText("Your response was submitted anonymously."),
+      participantPage.getByRole("button", { name: "Submit response" }),
+    ).toHaveCount(0);
+    await participantPage.getByRole("radio", { name: "More coaching" }).check();
+    await expect(
+      participantPage.getByText("Response saved automatically."),
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Start next activity" }).click();
@@ -549,19 +554,36 @@ test("anonymous participants join by code and answer activities when started", a
       }),
     ).toBeVisible({ timeout: 5000 });
     await participantPage.getByRole("button", { name: "4", exact: true }).click();
-    await participantPage.getByRole("button", { name: "Submit response" }).click();
     await expect(
-      participantPage.getByText("Your response was submitted anonymously."),
+      participantPage.getByText("Response saved automatically."),
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Start next activity" }).click();
     await expect(
       participantPage.getByRole("heading", { name: "Rank these supports" }),
     ).toBeVisible({ timeout: 5000 });
-    await participantPage.getByRole("button", { name: "Move Resources up" }).click();
-    await participantPage.getByRole("button", { name: "Submit response" }).click();
+    const rankDragHandle = participantPage.getByRole("button", {
+      name: "Drag Coaching to reorder",
+    });
+    const targetRankRow = participantPage.locator('[data-ranking-index="1"]');
+    const dragStart = await rankDragHandle.boundingBox();
+    const dragTarget = await targetRankRow.boundingBox();
+    if (!dragStart || !dragTarget) {
+      throw new Error("Could not locate ranking drag targets.");
+    }
+    await participantPage.mouse.move(
+      dragStart.x + dragStart.width / 2,
+      dragStart.y + dragStart.height / 2,
+    );
+    await participantPage.mouse.down();
+    await participantPage.mouse.move(
+      dragTarget.x + dragTarget.width / 2,
+      dragTarget.y + dragTarget.height / 2,
+      { steps: 6 },
+    );
+    await participantPage.mouse.up();
     await expect(
-      participantPage.getByText("Your response was submitted anonymously."),
+      participantPage.getByText("Response saved automatically."),
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Start next activity" }).click();
@@ -571,9 +593,8 @@ test("anonymous participants join by code and answer activities when started", a
     await participantPage
       .getByPlaceholder("Share what you think...")
       .fill("Give managers more coaching time.");
-    await participantPage.getByRole("button", { name: "Submit response" }).click();
     await expect(
-      participantPage.getByText("Your response was submitted anonymously."),
+      participantPage.getByText("Response saved automatically."),
     ).toBeVisible();
 
     const firstRunId = state.runs[0].id;
@@ -604,10 +625,11 @@ test("anonymous participants join by code and answer activities when started", a
       }),
     ).toBeVisible({ timeout: 5000 });
 
-    await page.getByRole("button", { name: "Start New Room" }).click();
+    await page.getByRole("link", { name: "Return to host home" }).click();
+    await page.getByRole("button", { name: "Start new room" }).click();
     const nextRoomCode = "EF34GH";
     await expect(
-      page.getByRole("region", { name: "Workshop editor" }).getByText(
+      page.getByRole("region", { name: "Waiting room" }).getByText(
         nextRoomCode,
         { exact: true },
       ),
@@ -631,9 +653,8 @@ test("anonymous participants join by code and answer activities when started", a
       }),
     ).toBeVisible({ timeout: 5000 });
     await participantPage.getByRole("radio", { name: "Clear priorities" }).check();
-    await participantPage.getByRole("button", { name: "Submit response" }).click();
     await expect(
-      participantPage.getByText("Your response was submitted anonymously."),
+      participantPage.getByText("Response saved automatically."),
     ).toBeVisible();
     expect(
       state.responses[`${firstRunId}:${makeId(1)}:${token}`],

@@ -1,7 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
 import type { Json } from "@/lib/supabase/database.types";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
@@ -161,86 +166,134 @@ function ParticipantActivityForm({
     }
     return options;
   });
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [message, setMessage] = useState("");
+  const [saveStatus, setSaveStatus] = useState<
+    "idle" | "pending" | "saving" | "saved"
+  >("idle");
   const [error, setError] = useState("");
+  const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const saveVersionRef = useRef(0);
+  const textSaveTimerRef = useRef<number | null>(null);
+  const textResponseRef = useRef(textResponse);
+  const draggedIndexRef = useRef<number | null>(null);
+  const dropIndexRef = useRef<number | null>(null);
 
-  function moveRankedOption(index: number, direction: -1 | 1) {
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= rankedOptions.length) {
+  async function saveResponse(payload: Json) {
+    const saveVersion = ++saveVersionRef.current;
+    setSaveStatus("saving");
+    setError("");
+
+    const queuedSave = saveQueueRef.current
+      .then(async () => {
+        const { error: saveError } = await createSupabaseBrowserClient().rpc(
+          "submit_activity_response",
+          {
+            p_room_code: roomCode,
+            p_anon_token: participantToken,
+            p_activity_id: activity.id,
+            p_payload_json: payload,
+          },
+        );
+        if (saveError) {
+          throw new Error(getSupabaseErrorMessage(saveError));
+        }
+
+        onSaved(payload);
+        if (saveVersion === saveVersionRef.current) {
+          setSaveStatus("saved");
+        }
+      })
+      .catch((saveError: unknown) => {
+        if (saveVersion === saveVersionRef.current) {
+          setError(
+            saveError instanceof Error
+              ? saveError.message
+              : "Could not save your response.",
+          );
+          setSaveStatus("idle");
+        }
+      });
+
+    saveQueueRef.current = queuedSave;
+    return queuedSave;
+  }
+
+  function reorderOptions(fromIndex: number, toIndex: number) {
+    if (
+      fromIndex === toIndex ||
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= rankedOptions.length ||
+      toIndex >= rankedOptions.length
+    ) {
       return;
     }
 
-    setRankedOptions((current) => {
-      const next = [...current];
-      [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
-      return next;
-    });
+    const nextOptions = [...rankedOptions];
+    const [movedOption] = nextOptions.splice(fromIndex, 1);
+    nextOptions.splice(toIndex, 0, movedOption);
+    setRankedOptions(nextOptions);
+    void saveResponse({ order: nextOptions });
   }
 
-  async function submitResponse(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function moveRankedOption(index: number, direction: -1 | 1) {
+    reorderOptions(index, index + direction);
+  }
 
-    let payload: Json;
-    if (activity.type === "rating") {
-      if (rating === null) {
-        setMessage("Choose a rating before submitting.");
-        return;
-      }
-      payload = { value: rating };
-    } else if (activity.type === "poll") {
-      if (!options.includes(selectedChoice)) {
-        setMessage("Choose one of the listed options.");
-        return;
-      }
-      payload = { choice: selectedChoice };
-    } else if (activity.type === "ranking") {
-      if (
-        rankedOptions.length !== options.length ||
-        new Set(rankedOptions).size !== options.length ||
-        rankedOptions.some((option) => !options.includes(option))
-      ) {
-        setMessage("Rank all of the listed options.");
-        return;
-      }
-      payload = { order: rankedOptions };
-    } else {
-      const cleanResponse = textResponse.trim();
-      if (!cleanResponse) {
-        setMessage("Enter a response before submitting.");
-        return;
-      }
-      payload = { text: cleanResponse };
+  function updateDropIndex(event: PointerEvent<HTMLButtonElement>) {
+    const row = document
+      .elementFromPoint(event.clientX, event.clientY)
+      ?.closest<HTMLElement>("[data-ranking-index]");
+    const nextIndex = row ? Number(row.dataset.rankingIndex) : null;
+    if (
+      nextIndex !== null &&
+      Number.isInteger(nextIndex) &&
+      nextIndex >= 0 &&
+      nextIndex < rankedOptions.length
+    ) {
+      dropIndexRef.current = nextIndex;
+      setDropIndex(nextIndex);
+    }
+  }
+
+  function finishDragging(event: PointerEvent<HTMLButtonElement>) {
+    updateDropIndex(event);
+    const fromIndex = draggedIndexRef.current;
+    const toIndex = dropIndexRef.current;
+    draggedIndexRef.current = null;
+    dropIndexRef.current = null;
+    setDraggedIndex(null);
+    setDropIndex(null);
+    if (fromIndex !== null && toIndex !== null) {
+      reorderOptions(fromIndex, toIndex);
+    }
+  }
+
+  function scheduleTextSave(value: string) {
+    textResponseRef.current = value;
+    setTextResponse(value);
+    if (textSaveTimerRef.current !== null) {
+      window.clearTimeout(textSaveTimerRef.current);
     }
 
-    setIsSubmitting(true);
-    setMessage("");
-    setError("");
+    if (!value.trim() && typeof savedAnswer !== "string") {
+      setSaveStatus("idle");
+      return;
+    }
 
-    try {
-      const { error: submitError } = await createSupabaseBrowserClient().rpc(
-        "submit_activity_response",
-        {
-          p_room_code: roomCode,
-          p_anon_token: participantToken,
-          p_activity_id: activity.id,
-          p_payload_json: payload,
-        },
-      );
-      if (submitError) {
-        throw new Error(getSupabaseErrorMessage(submitError));
-      }
+    setSaveStatus("pending");
+    textSaveTimerRef.current = window.setTimeout(() => {
+      textSaveTimerRef.current = null;
+      void saveResponse({ text: textResponseRef.current.trim() });
+    }, 500);
+  }
 
-      onSaved(payload);
-      setMessage("Your response was submitted anonymously.");
-    } catch (submitError) {
-      setError(
-        submitError instanceof Error
-          ? submitError.message
-          : "Could not submit your response.",
-      );
-    } finally {
-      setIsSubmitting(false);
+  function flushTextSave() {
+    if (textSaveTimerRef.current !== null) {
+      window.clearTimeout(textSaveTimerRef.current);
+      textSaveTimerRef.current = null;
+      void saveResponse({ text: textResponseRef.current.trim() });
     }
   }
 
@@ -253,7 +306,7 @@ function ParticipantActivityForm({
         {activity.prompt_text}
       </h2>
 
-      <form className="mt-6 flex flex-col gap-5" onSubmit={submitResponse}>
+      <div className="mt-6 flex flex-col gap-5">
         {activity.type === "rating" ? (
           <fieldset>
             <legend className="mb-3 text-sm font-medium">
@@ -269,7 +322,10 @@ function ParticipantActivityForm({
                       : "border-gray-300 bg-white text-gray-900"
                   }`}
                   key={value}
-                  onClick={() => setRating(value)}
+                  onClick={() => {
+                    setRating(value);
+                    void saveResponse({ value });
+                  }}
                   type="button"
                 >
                   {value}
@@ -291,7 +347,10 @@ function ParticipantActivityForm({
                   checked={selectedChoice === option}
                   className="size-4 accent-blue-700"
                   name="poll-choice"
-                  onChange={() => setSelectedChoice(option)}
+                  onChange={() => {
+                    setSelectedChoice(option);
+                    void saveResponse({ choice: option });
+                  }}
                   required
                   type="radio"
                   value={option}
@@ -303,14 +362,50 @@ function ParticipantActivityForm({
         ) : activity.type === "ranking" ? (
           <fieldset>
             <legend className="mb-3 text-sm font-medium">
-              Rank the choices using the arrows
+              Drag choices to rank them, or use the arrow controls
             </legend>
             <ol className="flex flex-col gap-2">
               {rankedOptions.map((option, index) => (
                 <li
-                  className="flex items-center gap-3 rounded-lg border border-gray-300 p-3"
+                  className={`flex items-center gap-3 rounded-lg border p-3 transition-colors ${
+                    draggedIndex === index
+                      ? "border-blue-500 bg-blue-50 opacity-60"
+                      : dropIndex === index
+                        ? "border-blue-500 bg-blue-50"
+                        : "border-gray-300"
+                  }`}
+                  data-ranking-index={index}
                   key={`${activity.id}-${option}`}
                 >
+                  <button
+                    aria-label={`Drag ${option} to reorder`}
+                    className="touch-none cursor-grab rounded px-1 text-xl text-gray-600 active:cursor-grabbing"
+                    onPointerCancel={() => {
+                      draggedIndexRef.current = null;
+                      dropIndexRef.current = null;
+                      setDraggedIndex(null);
+                      setDropIndex(null);
+                    }}
+                    onPointerDown={(event) => {
+                      if (event.button !== 0) {
+                        return;
+                      }
+                      draggedIndexRef.current = index;
+                      dropIndexRef.current = index;
+                      setDraggedIndex(index);
+                      setDropIndex(index);
+                      event.currentTarget.setPointerCapture(event.pointerId);
+                    }}
+                    onPointerMove={(event) => {
+                      if (draggedIndexRef.current !== null) {
+                        updateDropIndex(event);
+                      }
+                    }}
+                    onPointerUp={finishDragging}
+                    type="button"
+                  >
+                    ⠿
+                  </button>
                   <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-gray-400 text-sm font-semibold">
                     {index + 1}
                   </span>
@@ -343,22 +438,21 @@ function ParticipantActivityForm({
             <textarea
               className="min-h-32 rounded-md border border-gray-300 bg-white px-3 py-2 text-base font-normal text-gray-900 placeholder:text-gray-500"
               maxLength={1000}
-              onChange={(event) => setTextResponse(event.target.value)}
+              onBlur={flushTextSave}
+              onChange={(event) => scheduleTextSave(event.target.value)}
               placeholder="Share what you think..."
-              required
               value={textResponse}
             />
           </label>
         )}
 
-        {message && (
-          <p
-            aria-live="polite"
-            className="rounded-md bg-green-50 p-3 text-sm text-green-900"
-          >
-            {message}
-          </p>
-        )}
+        <p aria-live="polite" className="text-sm text-gray-600">
+          {saveStatus === "pending" || saveStatus === "saving"
+            ? "Saving your response..."
+            : saveStatus === "saved"
+              ? "Response saved automatically."
+              : "Your response saves automatically as you answer."}
+        </p>
         {error && (
           <p
             aria-live="polite"
@@ -367,18 +461,7 @@ function ParticipantActivityForm({
             {error}
           </p>
         )}
-        <button
-          className="rounded-md bg-blue-700 px-4 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
-          disabled={isSubmitting}
-          type="submit"
-        >
-          {isSubmitting
-            ? "Submitting..."
-            : savedResponse
-              ? "Update response"
-              : "Submit response"}
-        </button>
-      </form>
+      </div>
     </section>
   );
 }
