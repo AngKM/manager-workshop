@@ -1,6 +1,13 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "./database.types";
+
+let supabaseBrowserClient: SupabaseClient<Database> | undefined;
 
 export function createSupabaseBrowserClient() {
+  if (supabaseBrowserClient) {
+    return supabaseBrowserClient;
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabasePublishableKey =
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -11,5 +18,9 @@ export function createSupabaseBrowserClient() {
     );
   }
 
-  return createClient(supabaseUrl, supabasePublishableKey);
+  supabaseBrowserClient = createClient<Database>(
+    supabaseUrl,
+    supabasePublishableKey,
+  );
+  return supabaseBrowserClient;
 }

@@ -1,8 +1,16 @@
-with workshop as (
-  insert into public.sessions (room_code, title, status)
-  values ('LEAD30', 'Lead+D First-Time Manager Lab', 'draft')
+with workshop_owner as (
+  select id
+  from auth.users
+  order by created_at, id
+  limit 1
+),
+workshop as (
+  insert into public.sessions (owner_id, room_code, title, status)
+  select workshop_owner.id, 'LEAD30', 'Lead+D First-Time Manager Lab', 'draft'
+  from workshop_owner
   on conflict (room_code) do update
-    set title = excluded.title
+    set title = excluded.title,
+        owner_id = coalesce(sessions.owner_id, excluded.owner_id)
   returning id
 )
 insert into public.activities (

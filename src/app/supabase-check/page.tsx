@@ -19,6 +19,19 @@ export default function SupabaseCheckPage() {
     try {
       supabase = createSupabaseBrowserClient();
 
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+
+      if (sessionError) {
+        throw new Error(`Could not check the host session: ${sessionError.message}`);
+      }
+
+      if (!session) {
+        throw new Error("Sign in at /host before running the database check.");
+      }
+
       const { data: inserted, error: insertError } = await supabase
         .from("sessions")
         .insert({
