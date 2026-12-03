@@ -5,6 +5,7 @@ type TestWorkshop = {
   title: string;
   room_code: string;
   status: "draft" | "live" | "ended";
+  question_mode: "host_paced" | "self_paced";
   current_activity_id: string | null;
   current_room_run_id: string | null;
 };
@@ -14,7 +15,10 @@ type TestRoomRun = {
   session_id: string;
   room_code: string;
   status: "live" | "ended";
+  question_mode: "host_paced" | "self_paced";
   current_activity_id: string | null;
+  opened_at: string;
+  ended_at: string | null;
 };
 
 type TestActivity = {
@@ -92,6 +96,52 @@ async function mockSupabase(
     created_at: "2026-01-01T00:00:00.000Z",
   };
 
+  function getParticipantRoomState(room: TestWorkshop, token: string) {
+    const roomRun = state.runs.find(
+      (run) => run.id === room.current_room_run_id,
+    );
+    const allActivities = state.activities
+      .filter((item) => item.session_id === room.id)
+      .sort((left, right) => left.order_index - right.order_index);
+    const currentActivity = allActivities.find(
+      (item) => item.id === room.current_activity_id,
+    );
+    const availableActivities =
+      roomRun?.question_mode === "self_paced"
+        ? allActivities
+        : currentActivity
+          ? allActivities.filter(
+              (item) => item.order_index <= currentActivity.order_index,
+            )
+          : [];
+    const responses = availableActivities.flatMap((item) => {
+      const payload_json =
+        state.responses[
+          `${room.current_room_run_id}:${item.id}:${token}`
+        ];
+      return payload_json === undefined
+        ? []
+        : [{ activity_id: item.id, payload_json }];
+    });
+
+    return {
+      session_id: room.id,
+      title: room.title,
+      status: room.status,
+      question_mode: roomRun?.question_mode ?? room.question_mode,
+      current_activity_id: room.current_activity_id,
+      total_activity_count: allActivities.length,
+      activities: availableActivities,
+      responses,
+      activity: currentActivity ?? null,
+      response: currentActivity
+        ? state.responses[
+            `${room.current_room_run_id}:${currentActivity.id}:${token}`
+          ] ?? null
+        : null,
+    };
+  }
+
   await page.route(/\/(?:auth|rest)\/v1\//, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -142,7 +192,12 @@ async function mockSupabase(
         return;
       }
       room.status = "live";
-      room.current_activity_id = null;
+      room.current_activity_id =
+        room.question_mode === "self_paced"
+          ? (state.activities.find(
+              (item) => item.session_id === room.id && item.order_index === 1,
+            )?.id ?? null)
+          : null;
       room.current_room_run_id = makeId(900 + state.runs.length);
       room.room_code = nextRoomCode++ === 0 ? "AB12CD" : "EF34GH";
       state.runs.push({
@@ -150,7 +205,10 @@ async function mockSupabase(
         session_id: room.id,
         room_code: room.room_code,
         status: "live",
-        current_activity_id: null,
+        question_mode: room.question_mode,
+        current_activity_id: room.current_activity_id,
+        opened_at: new Date().toISOString(),
+        ended_at: null,
       });
       await route.fulfill({
         status: 200,
@@ -202,6 +260,7 @@ async function mockSupabase(
       if (currentRun) {
         currentRun.status = "ended";
         currentRun.current_activity_id = null;
+        currentRun.ended_at = new Date().toISOString();
       }
       await route.fulfill({ status: 204 });
       return;
@@ -226,22 +285,9 @@ async function mockSupabase(
       if (!state.participantTokens.includes(tokenKey)) {
         state.participantTokens.push(tokenKey);
       }
-      const currentActivity = state.activities.find(
-        (item) => item.id === room.current_activity_id,
-      );
       await route.fulfill({
         status: 200,
-        json: {
-          session_id: room.id,
-          title: room.title,
-          status: room.status,
-          activity: currentActivity ?? null,
-          response: currentActivity
-            ? state.responses[
-                `${room.current_room_run_id}:${currentActivity.id}:${body.p_anon_token}`
-              ] ?? null
-            : null,
-        },
+        json: getParticipantRoomState(room, body.p_anon_token),
       });
       return;
     }
@@ -266,22 +312,9 @@ async function mockSupabase(
         });
         return;
       }
-      const currentActivity = state.activities.find(
-        (item) => item.id === room.current_activity_id,
-      );
       await route.fulfill({
         status: 200,
-        json: {
-          session_id: room.id,
-          title: room.title,
-          status: room.status,
-          activity: currentActivity ?? null,
-          response: currentActivity
-            ? state.responses[
-                `${room.current_room_run_id}:${currentActivity.id}:${body.p_anon_token}`
-              ] ?? null
-            : null,
-        },
+        json: getParticipantRoomState(room, body.p_anon_token),
       });
       return;
     }
@@ -340,6 +373,42 @@ async function mockSupabase(
       return;
     }
 
+    if (path.endsWith("/rest/v1/responses") && method === "GET") {
+      const filter = url.searchParams.get("room_run_id");
+      const roomRunId = filter?.slice(3);
+      const rows = Object.entries(state.responses)
+        .map(([key, payload_json]) => {
+          const [runId, activityId] = key.split(":");
+          return {
+            id: key,
+            room_run_id: runId,
+            activity_id: activityId,
+            payload_json,
+            submitted_at: new Date().toISOString(),
+          };
+        })
+        .filter((response) => !roomRunId || response.room_run_id === roomRunId);
+      await route.fulfill({ status: 200, json: rows });
+      return;
+    }
+
+    if (
+      path.endsWith("/rest/v1/activity_room_runs") &&
+      method === "GET"
+    ) {
+      const filter = url.searchParams.get("session_id");
+      const sessionId = filter?.slice(3);
+      const idFilter = url.searchParams.get("id");
+      const roomRunId = idFilter?.slice(3);
+      const rows = state.runs.filter(
+        (run) =>
+          (!sessionId || run.session_id === sessionId) &&
+          (!roomRunId || run.id === roomRunId),
+      );
+      await route.fulfill({ status: 200, json: rows });
+      return;
+    }
+
     if (path.endsWith("/rest/v1/sessions")) {
       if (method === "GET") {
         const filter = url.searchParams.get("id");
@@ -356,12 +425,27 @@ async function mockSupabase(
           ...body,
           id: makeId(nextId++),
           room_code: "CD34EF",
+          question_mode: "host_paced",
           current_activity_id: null,
           current_room_run_id: null,
         };
         state.workshops.unshift(created);
         state.createdWorkshopId = created.id;
         await route.fulfill({ status: 201, json: { id: created.id } });
+        return;
+      }
+
+      if (method === "PATCH") {
+        const filter = url.searchParams.get("id");
+        const id = filter?.slice(3);
+        const found = state.workshops.find((item) => item.id === id);
+        if (!found) {
+          await route.fulfill({ status: 404, json: { message: "Not found" } });
+          return;
+        }
+        const body = (await request.postDataJSON()) as Partial<TestWorkshop>;
+        Object.assign(found, body);
+        await route.fulfill({ status: 204 });
         return;
       }
     }
@@ -475,10 +559,11 @@ test("anonymous participants join by code and answer activities when started", a
     title: "Anonymous workshop",
     room_code: "OLD001",
     status: "draft",
+    question_mode: "host_paced",
     current_activity_id: null,
     current_room_run_id: null,
   };
-  const state = await mockSupabase(page, [workshop], [
+  const activities = [
     activity(makeId(1), 1, "What support would help?", "poll", [
       "More coaching",
       "Clear priorities",
@@ -489,14 +574,29 @@ test("anonymous participants join by code and answer activities when started", a
       "Resources",
     ]),
     activity(makeId(4), 4, "What should change?", "open_text"),
-  ]);
+  ];
+  activities[0].category = "strength";
+  activities[2].category = "blocker";
+  const state = await mockSupabase(page, [workshop], activities);
 
   await signInAsHost(page);
   await page.getByRole("button", { name: "Start room" }).click();
 
   const roomCode = "AB12CD";
+  const joinPageUrl = new URL(`/join?code=${roomCode}`, page.url()).toString();
   await expect(page).toHaveURL(`/host/${workshopId}/room`);
   await expect(page.getByRole("heading", { name: "Waiting room" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Edit activities" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("link", { name: "Analysis dashboard" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText(
+      "To join this room, scan the QR code, or join the link below, or enter the JOIN CODE inside the main page.",
+    ),
+  ).toBeVisible();
   await expect(
     page.getByText("What support would help?", { exact: true }),
   ).toHaveCount(0);
@@ -509,13 +609,26 @@ test("anonymous participants join by code and answer activities when started", a
   await expect(
     page.getByRole("img", { name: "Scan to join the workshop" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Open participant join page" }),
-  ).toHaveAttribute(
-    "href",
-    new URL(`/join?code=${roomCode}`, page.url()).toString(),
+  const joinLink = page.getByRole("link", { name: joinPageUrl });
+  await expect(joinLink).toHaveAttribute("href", joinPageUrl);
+  const roomCodeBox = await page
+    .getByRole("region", { name: "Waiting room" })
+    .getByText(roomCode, { exact: true })
+    .boundingBox();
+  const joinLinkBox = await joinLink.boundingBox();
+  if (!roomCodeBox || !joinLinkBox) {
+    throw new Error("Could not locate the room code and join link.");
+  }
+  expect(joinLinkBox.y).toBeGreaterThanOrEqual(
+    roomCodeBox.y + roomCodeBox.height,
   );
   await expect(page.getByText("0 people joined")).toBeVisible();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy join link" }).click();
+  await expect(page.getByText("Join link copied.")).toBeVisible();
+  expect(
+    await page.evaluate(() => navigator.clipboard.readText()),
+  ).toBe(joinPageUrl);
 
   const participantContext = await browser.newContext();
   try {
@@ -535,10 +648,26 @@ test("anonymous participants join by code and answer activities when started", a
 
     await page.getByRole("button", { name: "Start first activity" }).click();
     await expect(
+      page.getByRole("heading", { name: "What support would help?" }),
+    ).toBeVisible();
+    await expect(
+      page.locator("footer").getByText(roomCode, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .locator("footer")
+        .getByRole("link", { name: joinPageUrl }),
+    ).toHaveAttribute("href", joinPageUrl);
+    await expect(
       participantPage.getByRole("heading", {
         name: "What support would help?",
       }),
     ).toBeVisible({ timeout: 5000 });
+    const firstQuestionTab = participantPage.getByRole("button", {
+      name: "Question 1, not answered, selected",
+    });
+    await expect(firstQuestionTab).toHaveClass(/bg-gray-100/);
+    await expect(firstQuestionTab).toHaveClass(/border-yellow-500/);
     await expect(
       participantPage.getByRole("button", { name: "Submit response" }),
     ).toHaveCount(0);
@@ -546,8 +675,16 @@ test("anonymous participants join by code and answer activities when started", a
     await expect(
       participantPage.getByText("Response saved automatically."),
     ).toBeVisible();
+    await expect(
+      participantPage.getByRole("button", {
+        name: "Question 1, answered, selected",
+      }),
+    ).toHaveClass(/bg-green-100/);
+    await expect(page.getByText("1 response", { exact: true })).toBeVisible({
+      timeout: 5000,
+    });
 
-    await page.getByRole("button", { name: "Start next activity" }).click();
+    await page.getByRole("button", { name: "Next question" }).click();
     await expect(
       participantPage.getByRole("heading", {
         name: "How confident do you feel?",
@@ -558,7 +695,19 @@ test("anonymous participants join by code and answer activities when started", a
       participantPage.getByText("Response saved automatically."),
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "Start next activity" }).click();
+    await participantPage
+      .getByRole("button", { name: "Question 1, answered" })
+      .click();
+    await expect(
+      participantPage.getByRole("heading", {
+        name: "What support would help?",
+      }),
+    ).toBeVisible();
+    await expect(
+      participantPage.getByRole("radio", { name: "More coaching" }),
+    ).toBeChecked();
+
+    await page.getByRole("button", { name: "Next question" }).click();
     await expect(
       participantPage.getByRole("heading", { name: "Rank these supports" }),
     ).toBeVisible({ timeout: 5000 });
@@ -586,7 +735,7 @@ test("anonymous participants join by code and answer activities when started", a
       participantPage.getByText("Response saved automatically."),
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "Start next activity" }).click();
+    await page.getByRole("button", { name: "Next question" }).click();
     await expect(
       participantPage.getByRole("heading", { name: "What should change?" }),
     ).toBeVisible({ timeout: 5000 });
@@ -618,14 +767,46 @@ test("anonymous participants join by code and answer activities when started", a
       text: "Give managers more coaching time.",
     });
 
+    const endRoomDialogPromise = page.waitForEvent("dialog").then(async (dialog) => {
+      expect(dialog.message()).toBe(
+        "Participants will no longer be able to submit or modify responses. Are you sure you want to proceed?",
+      );
+      await dialog.accept();
+    });
     await page.getByRole("button", { name: "End room" }).click();
+    await endRoomDialogPromise;
     await expect(
       participantPage.getByRole("heading", {
         name: "This workshop has ended",
       }),
     ).toBeVisible({ timeout: 5000 });
 
-    await page.getByRole("link", { name: "Return to host home" }).click();
+    await page.getByRole("link", { name: "Analysis dashboard" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Anonymous workshop" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Strengths" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Challenges and gaps" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Organizational blockers" }),
+    ).toBeVisible();
+    await expect(page.getByText("Average rating: 4.0 / 5")).toBeVisible();
+    await expect(page.getByText("1 · 100%")).toBeVisible();
+    await expect(
+      page.getByText("Average rank 1.0 · 1 first-place"),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Give managers more coaching time."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Responses submitted").locator(".."),
+    ).toContainText("4");
+
+    await page.getByRole("link", { name: "← All workshops" }).click();
     await page.getByRole("button", { name: "Start new room" }).click();
     const nextRoomCode = "EF34GH";
     await expect(
@@ -675,6 +856,7 @@ test("host can add, edit, reorder, and delete questions and choices", async ({
     title: "Demo workshop",
     room_code: "DEMO01",
     status: "draft",
+    question_mode: "host_paced",
     current_activity_id: null,
     current_room_run_id: null,
   };
@@ -759,6 +941,111 @@ test("host can add, edit, reorder, and delete questions and choices", async ({
   ]);
 });
 
+test("self-paced workshop participants can answer questions in any order", async ({
+  page,
+  browser,
+}) => {
+  const workshop: TestWorkshop = {
+    id: workshopId,
+    title: "Self-paced workshop",
+    room_code: "OLD002",
+    status: "draft",
+    question_mode: "host_paced",
+    current_activity_id: null,
+    current_room_run_id: null,
+  };
+  const state = await mockSupabase(page, [workshop], [
+    activity(makeId(1), 1, "What support do you need?", "poll", [
+      "More coaching",
+      "Clear priorities",
+    ]),
+    activity(makeId(2), 2, "What should change?", "open_text"),
+  ]);
+
+  await signInAsHost(page);
+  await page.getByRole("link", { name: "Manage activities" }).click();
+  await page
+    .getByLabel("Default for new rooms")
+    .selectOption("self_paced");
+  await expect(
+    page.getByText("Pacing preference saved for future rooms."),
+  ).toBeVisible();
+  expect(state.workshops[0].question_mode).toBe("self_paced");
+
+  await page.getByRole("link", { name: "← All workshops" }).click();
+  await page.getByRole("button", { name: "Start room" }).click();
+  await expect(page.getByText("All questions are open")).toBeVisible();
+  await expect(page.getByRole("button", { name: "End room" })).toBeVisible();
+
+  const participantContext = await browser.newContext();
+  try {
+    const participantPage = await participantContext.newPage();
+    await mockSupabase(participantPage, [], [], state);
+    await participantPage.goto("/join?code=AB12CD");
+    await expect(participantPage.getByLabel("Room code")).toHaveValue("AB12CD");
+    await participantPage.getByRole("button", { name: "Join room" }).click();
+    await expect(
+      participantPage.getByRole("heading", {
+        name: "What support do you need?",
+      }),
+    ).toBeVisible();
+
+    await participantPage
+      .getByRole("button", { name: "Question 2, not answered" })
+      .click();
+    await expect(
+      participantPage.getByRole("heading", { name: "What should change?" }),
+    ).toBeVisible();
+    await participantPage
+      .getByPlaceholder("Share what you think...")
+      .fill("More time for coaching.");
+    await participantPage
+      .getByPlaceholder("Share what you think...")
+      .fill("More time for coaching every week.");
+
+    const token = state.participantTokens[0].split(":")[1];
+    await participantPage
+      .getByRole("button", { name: "Question 1, not answered" })
+      .click();
+    await expect(
+      participantPage.getByRole("heading", {
+        name: "What support do you need?",
+      }),
+    ).toBeVisible();
+    await expect
+      .poll(
+        () =>
+          state.responses[
+            `${state.runs[0].id}:${makeId(2)}:${token}`
+          ],
+      )
+      .toEqual({ text: "More time for coaching every week." });
+    await expect(
+      participantPage.getByRole("button", {
+        name: "Question 2, answered",
+      }),
+    ).toHaveClass(/bg-green-100/);
+    await participantPage.getByRole("radio", { name: "More coaching" }).check();
+    await expect(
+      participantPage.getByText("Response saved automatically."),
+    ).toBeVisible();
+    await expect(
+      participantPage.getByRole("button", {
+        name: "Question 1, answered, selected",
+      }),
+    ).toHaveClass(/bg-green-100/);
+
+    expect(
+      state.responses[`${state.runs[0].id}:${makeId(1)}:${token}`],
+    ).toEqual({ choice: "More coaching" });
+    expect(
+      state.responses[`${state.runs[0].id}:${makeId(2)}:${token}`],
+    ).toEqual({ text: "More time for coaching every week." });
+  } finally {
+    await participantContext.close();
+  }
+});
+
 test("dragging highlights drop positions and auto-scrolls the activity plan", async ({
   page,
 }) => {
@@ -767,6 +1054,7 @@ test("dragging highlights drop positions and auto-scrolls the activity plan", as
     title: "Long workshop",
     room_code: "LONG01",
     status: "draft",
+    question_mode: "host_paced",
     current_activity_id: null,
     current_room_run_id: null,
   };

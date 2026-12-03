@@ -14,10 +14,13 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
 import { useHostUser } from "@/lib/supabase/use-host-user";
 
+type QuestionMode = "host_paced" | "self_paced";
+
 type Workshop = {
   id: string;
   title: string;
   status: "draft" | "live" | "ended";
+  question_mode: QuestionMode;
   current_activity_id: string | null;
 };
 
@@ -49,6 +52,10 @@ const categories: { value: Activity["category"]; label: string }[] = [
   { value: "weakness", label: "Challenge" },
   { value: "blocker", label: "Organizational blocker" },
 ];
+
+function isQuestionMode(value: string): value is QuestionMode {
+  return value === "host_paced" || value === "self_paced";
+}
 
 function getStringOptions(value: Json) {
   if (!Array.isArray(value)) {
@@ -343,6 +350,7 @@ export default function WorkshopEditor({
   const [isLoading, setIsLoading] = useState(true);
   const [loadedForKey, setLoadedForKey] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [isSavingQuestionMode, setIsSavingQuestionMode] = useState(false);
   const [isReordering, setIsReordering] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -380,7 +388,7 @@ export default function WorkshopEditor({
         const [workshopResult, activityResult] = await Promise.all([
           supabase
             .from("sessions")
-            .select("id, title, status, current_activity_id")
+            .select("id, title, status, question_mode, current_activity_id")
             .eq("id", workshopId)
             .maybeSingle(),
           supabase
@@ -427,6 +435,35 @@ export default function WorkshopEditor({
       isMounted = false;
     };
   }, [userId, workshopId]);
+
+  async function saveQuestionMode(questionMode: QuestionMode) {
+    setIsSavingQuestionMode(true);
+    setMessage("");
+
+    try {
+      const { error } = await createSupabaseBrowserClient()
+        .from("sessions")
+        .update({ question_mode: questionMode })
+        .eq("id", workshopId);
+
+      if (error) {
+        throw new Error(getSupabaseErrorMessage(error));
+      }
+
+      setWorkshop((current) =>
+        current ? { ...current, question_mode: questionMode } : current,
+      );
+      setMessage("Pacing preference saved for future rooms.");
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not save the pacing preference.",
+      );
+    } finally {
+      setIsSavingQuestionMode(false);
+    }
+  }
 
   async function saveQuestion(draft: QuestionDraft, activityId?: string) {
     if (!canEditActivities) {
@@ -709,6 +746,12 @@ export default function WorkshopEditor({
           <h1 className="mt-1 text-2xl font-bold sm:text-3xl">
             {workshop.title}
           </h1>
+          <Link
+            className="mt-2 inline-block text-sm font-semibold text-blue-800 underline"
+            href={`/host/${workshopId}/dashboard`}
+          >
+            Analysis dashboard
+          </Link>
           <p className="mt-1 text-sm capitalize text-gray-600">
             {workshop.status}
           </p>
@@ -755,6 +798,53 @@ export default function WorkshopEditor({
             {message}
           </p>
         )}
+
+        <section
+          aria-labelledby="question-pacing-heading"
+          className="mb-6 rounded-lg border border-blue-100 bg-blue-50 p-4"
+        >
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_20rem] sm:items-end">
+            <div>
+              <h2
+                className="font-semibold"
+                id="question-pacing-heading"
+              >
+                Question pacing
+              </h2>
+              <p className="mt-1 text-sm text-gray-700">
+                Choose whether the host controls each question or participants
+                can move through the full list themselves.
+              </p>
+            </div>
+            <label
+              className="flex flex-col gap-2 text-sm font-medium"
+              htmlFor="question-pacing"
+            >
+              Default for new rooms
+              <select
+                className="rounded-md border border-gray-300 bg-white px-3 py-2 font-normal text-gray-900"
+                disabled={isSavingQuestionMode}
+                id="question-pacing"
+                onChange={(event) => {
+                  if (isQuestionMode(event.target.value)) {
+                    void saveQuestionMode(event.target.value);
+                  }
+                }}
+                value={workshop.question_mode}
+              >
+                <option value="host_paced">
+                  Host-paced: one question at a time
+                </option>
+                <option value="self_paced">
+                  Self-paced: all questions available
+                </option>
+              </select>
+            </label>
+          </div>
+          <p className="mt-2 text-xs text-gray-600">
+            Changing this setting does not affect a room that is already open.
+          </p>
+        </section>
 
         <section aria-labelledby="activity-plan-heading">
           <div className="flex flex-wrap items-end justify-between gap-3">

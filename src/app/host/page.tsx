@@ -392,6 +392,12 @@ export default function HostPage() {
                     >
                       Manage activities
                     </Link>
+                    <Link
+                      className="rounded-md border border-gray-300 px-3 py-2 text-sm font-semibold hover:bg-gray-50"
+                      href={`/host/${workshop.id}/dashboard`}
+                    >
+                      Analysis dashboard
+                    </Link>
                     {workshop.status === "live" ? (
                       <Link
                         className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"

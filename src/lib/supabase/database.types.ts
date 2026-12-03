@@ -15,6 +15,7 @@ export type Database = {
           room_code: string;
           title: string;
           status: "draft" | "live" | "ended";
+          question_mode: "host_paced" | "self_paced";
           current_activity_id: string | null;
           current_room_run_id: string | null;
           created_at: string;
@@ -25,6 +26,7 @@ export type Database = {
           room_code?: string;
           title: string;
           status?: "draft" | "live" | "ended";
+          question_mode?: "host_paced" | "self_paced";
           current_activity_id?: string | null;
           current_room_run_id?: string | null;
           created_at?: string;
@@ -35,6 +37,7 @@ export type Database = {
           room_code?: string;
           title?: string;
           status?: "draft" | "live" | "ended";
+          question_mode?: "host_paced" | "self_paced";
           current_activity_id?: string | null;
           current_room_run_id?: string | null;
           created_at?: string;
@@ -48,6 +51,7 @@ export type Database = {
           session_id: string;
           room_code: string;
           status: "live" | "ended";
+          question_mode: "host_paced" | "self_paced";
           current_activity_id: string | null;
           opened_at: string;
           ended_at: string | null;
@@ -57,6 +61,7 @@ export type Database = {
           session_id: string;
           room_code: string;
           status: "live" | "ended";
+          question_mode?: "host_paced" | "self_paced";
           current_activity_id?: string | null;
           opened_at?: string;
           ended_at?: string | null;
@@ -66,6 +71,7 @@ export type Database = {
           session_id?: string;
           room_code?: string;
           status?: "live" | "ended";
+          question_mode?: "host_paced" | "self_paced";
           current_activity_id?: string | null;
           opened_at?: string;
           ended_at?: string | null;
