@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   Fragment,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
@@ -335,6 +336,7 @@ export default function WorkshopEditor({
   workshopId: string;
 }) {
   const router = useRouter();
+  const addQuestionSectionRef = useRef<HTMLElement>(null);
   const { user, isLoading: isAuthLoading } = useHostUser();
   const [workshop, setWorkshop] = useState<Workshop | null>(null);
   const [activities, setActivities] = useState<Activity[]>([]);
@@ -745,9 +747,25 @@ export default function WorkshopEditor({
                 edge to scroll; arrow controls are also available.
               </p>
             </div>
-            {isReordering && (
-              <span className="text-sm text-gray-600">Saving order...</span>
-            )}
+            <div className="flex items-center gap-3">
+              {isReordering && (
+                <span className="text-sm text-gray-600">
+                  Saving order...
+                </span>
+              )}
+              <button
+                className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+                onClick={() =>
+                  addQuestionSectionRef.current?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "start",
+                  })
+                }
+                type="button"
+              >
+                + Add question
+              </button>
+            </div>
           </div>
 
           {activities.length === 0 ? (
@@ -918,7 +936,8 @@ export default function WorkshopEditor({
 
         <section
           aria-labelledby="add-question-heading"
-          className="mt-8 border-t border-gray-200 pt-6"
+          className="mt-8 scroll-mt-4 border-t border-gray-200 pt-6"
+          ref={addQuestionSectionRef}
         >
           <h2 className="text-xl font-semibold" id="add-question-heading">
             Add a question
