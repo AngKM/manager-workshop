@@ -20,12 +20,23 @@ type Activity = {
   options_json: Json;
 };
 
+type QuestionMode = "host_paced" | "self_paced";
+
+type ActivityResponse = {
+  activity_id: string;
+  payload_json: Json;
+};
+
 type RoomState = {
   session_id: string;
   title: string;
   status: "draft" | "live" | "ended";
-  activity: Activity | null;
-  response: Json | null;
+  question_mode: QuestionMode;
+  current_activity_id: string | null;
+  total_activity_count: number;
+  activities: Activity[];
+  responses: ActivityResponse[];
+  selected_activity_id: string | null;
 };
 
 function isRecord(value: Json | undefined): value is {
@@ -62,16 +73,60 @@ function parseActivity(value: Json | undefined): Activity | null {
   return { id, order_index, type, prompt_text, category, options_json };
 }
 
+function parseActivities(value: Json | undefined): Activity[] {
+  if (!Array.isArray(value)) {
+    throw new Error("The room returned an invalid question list.");
+  }
+
+  return value.map((item) => {
+    const activity = parseActivity(item);
+    if (!activity) {
+      throw new Error("The room returned an invalid question.");
+    }
+    return activity;
+  });
+}
+
+function parseResponses(value: Json | undefined): ActivityResponse[] {
+  if (!Array.isArray(value)) {
+    throw new Error("The room returned invalid participant responses.");
+  }
+
+  return value.map((item) => {
+    if (!isRecord(item)) {
+      throw new Error("The room returned an invalid participant response.");
+    }
+    const { activity_id, payload_json } = item;
+    if (typeof activity_id !== "string" || payload_json === undefined) {
+      throw new Error("The room returned an invalid participant response.");
+    }
+    return { activity_id, payload_json };
+  });
+}
+
 function parseRoomState(value: Json): RoomState {
   if (!isRecord(value)) {
     throw new Error("The room returned an invalid response.");
   }
 
-  const { session_id, title, status, response } = value;
+  const {
+    session_id,
+    title,
+    status,
+    question_mode,
+    current_activity_id,
+    total_activity_count,
+  } = value;
   if (
     typeof session_id !== "string" ||
     typeof title !== "string" ||
-    (status !== "draft" && status !== "live" && status !== "ended")
+    (status !== "draft" && status !== "live" && status !== "ended") ||
+    (question_mode !== "host_paced" && question_mode !== "self_paced") ||
+    (current_activity_id !== null &&
+      typeof current_activity_id !== "string") ||
+    typeof total_activity_count !== "number" ||
+    !Number.isInteger(total_activity_count) ||
+    total_activity_count < 0
   ) {
     throw new Error("The room returned an invalid response.");
   }
@@ -80,8 +135,12 @@ function parseRoomState(value: Json): RoomState {
     session_id,
     title,
     status,
-    activity: parseActivity(value.activity),
-    response: response ?? null,
+    question_mode,
+    current_activity_id,
+    total_activity_count,
+    activities: parseActivities(value.activities),
+    responses: parseResponses(value.responses),
+    selected_activity_id: null,
   };
 }
 
@@ -218,6 +277,24 @@ function ParticipantActivityForm({
     saveQueueRef.current = queuedSave;
     return queuedSave;
   }
+
+  const saveResponseRef = useRef(saveResponse);
+  useEffect(() => {
+    saveResponseRef.current = saveResponse;
+  });
+
+  useEffect(
+    () => () => {
+      if (textSaveTimerRef.current !== null) {
+        window.clearTimeout(textSaveTimerRef.current);
+        textSaveTimerRef.current = null;
+        void saveResponseRef.current({
+          text: textResponseRef.current.trim(),
+        });
+      }
+    },
+    [],
+  );
 
   function reorderOptions(fromIndex: number, toIndex: number) {
     if (
@@ -508,7 +585,36 @@ export default function ParticipantRoom({
 
         const nextState = parseRoomState(data);
         if (isMounted) {
-          setRoomState(nextState);
+          setRoomState((current) => {
+            const hostAdvanced =
+              current?.current_activity_id !== nextState.current_activity_id;
+            const shouldFollowHost =
+              nextState.question_mode === "host_paced" &&
+              hostAdvanced &&
+              nextState.current_activity_id !== null;
+            const previousSelection = current?.selected_activity_id ?? null;
+            const previousSelectionIsAvailable = nextState.activities.some(
+              (activity) => activity.id === previousSelection,
+            );
+            const latestQuestionIsAvailable =
+              nextState.current_activity_id !== null &&
+              nextState.activities.some(
+                (activity) =>
+                  activity.id === nextState.current_activity_id,
+              );
+            let selection: string | null;
+            if (shouldFollowHost) {
+              selection = nextState.current_activity_id;
+            } else if (previousSelectionIsAvailable) {
+              selection = previousSelection;
+            } else if (latestQuestionIsAvailable) {
+              selection = nextState.current_activity_id;
+            } else {
+              selection = nextState.activities[0]?.id ?? null;
+            }
+
+            return { ...nextState, selected_activity_id: selection };
+          });
           setError("");
           setIsLoading(false);
         }
@@ -598,6 +704,17 @@ export default function ParticipantRoom({
     );
   }
 
+  const selectedActivity =
+    roomState.activities.find(
+      (activity) => activity.id === roomState.selected_activity_id,
+    ) ?? null;
+  const selectedResponse =
+    selectedActivity === null
+      ? null
+      : (roomState.responses.find(
+          (response) => response.activity_id === selectedActivity.id,
+        )?.payload_json ?? null);
+
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-5 px-5 py-8 sm:py-12">
       <header className="rounded-xl border border-gray-200 bg-white p-5">
@@ -627,7 +744,7 @@ export default function ParticipantRoom({
             Thanks for taking part. You can close this page.
           </p>
         </section>
-      ) : !roomState.activity ? (
+      ) : !selectedActivity ? (
         <section className="rounded-xl border border-blue-200 bg-blue-50 p-6">
           <h2 className="text-xl font-semibold">You’re in the room</h2>
           <p className="mt-2 text-gray-700">
@@ -637,17 +754,99 @@ export default function ParticipantRoom({
         </section>
       ) : (
         <ParticipantActivityForm
-          key={roomState.activity.id}
-          activity={roomState.activity}
+          key={selectedActivity.id}
+          activity={selectedActivity}
           onSaved={(payload) =>
-            setRoomState((current) =>
-              current ? { ...current, response: payload } : current,
-            )
+            setRoomState((current) => {
+              if (!current) {
+                return current;
+              }
+              const nextResponse = {
+                activity_id: selectedActivity.id,
+                payload_json: payload,
+              };
+              return {
+                ...current,
+                responses: [
+                  ...current.responses.filter(
+                    (response) =>
+                      response.activity_id !== selectedActivity.id,
+                  ),
+                  nextResponse,
+                ],
+              };
+            })
           }
           participantToken={participantToken}
           roomCode={normalizedCode}
-          savedResponse={roomState.response}
+          savedResponse={selectedResponse}
         />
+      )}
+
+      {roomState.status === "live" && roomState.total_activity_count > 0 && (
+        <nav
+          aria-label="Question navigation"
+          className="sticky bottom-0 z-10 -mx-5 mt-auto border-t border-gray-200 bg-white/95 px-5 py-3 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-semibold">Questions</p>
+            <p className="text-xs text-gray-600">
+              Green: answered · Red: not answered · Yellow border: selected
+            </p>
+          </div>
+          <div className="mt-2 flex gap-2 overflow-x-auto py-1">
+            {Array.from(
+              { length: roomState.total_activity_count },
+              (_, index) => {
+                const orderIndex = index + 1;
+                const activity = roomState.activities.find(
+                  (item) => item.order_index === orderIndex,
+                );
+                const isAnswered = roomState.responses.some(
+                  (response) => response.activity_id === activity?.id,
+                );
+                const isSelected =
+                  activity?.id === roomState.selected_activity_id;
+                const statusClass = isAnswered
+                  ? `bg-green-100 text-green-900 ${
+                      isSelected ? "border-yellow-500" : "border-green-600"
+                    }`
+                  : `bg-red-100 text-red-900 ${
+                      isSelected ? "border-yellow-500" : "border-red-600"
+                    }`;
+
+                return (
+                  <button
+                    aria-current={isSelected ? "step" : undefined}
+                    aria-label={`Question ${orderIndex}, ${
+                      isAnswered ? "answered" : "not answered"
+                    }${isSelected ? ", selected" : ""}${
+                      activity ? "" : ", locked until the host advances"
+                    }`}
+                    className={`size-11 shrink-0 rounded-full border-2 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-70 ${statusClass}`}
+                    disabled={!activity}
+                    key={orderIndex}
+                    onClick={() => {
+                      if (activity) {
+                        setRoomState((current) =>
+                          current
+                            ? {
+                                ...current,
+                                selected_activity_id: activity.id,
+                              }
+                            : current,
+                        );
+                      }
+                    }}
+                    type="button"
+                  >
+                    {orderIndex}
+                  </button>
+                );
+              },
+            )}
+          </div>
+        </nav>
       )}
     </main>
   );

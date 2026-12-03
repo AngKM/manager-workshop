@@ -10,11 +10,14 @@ import type { Json } from "@/lib/supabase/database.types";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
 import { useHostUser } from "@/lib/supabase/use-host-user";
 
+type QuestionMode = "host_paced" | "self_paced";
+
 type Workshop = {
   id: string;
   title: string;
   room_code: string;
   status: "draft" | "live" | "ended";
+  question_mode: QuestionMode;
   current_activity_id: string | null;
   current_room_run_id: string | null;
 };
@@ -38,6 +41,8 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
   const { user, isLoading: isAuthLoading } = useHostUser();
   const [workshop, setWorkshop] = useState<Workshop | null>(null);
   const [activities, setActivities] = useState<Activity[]>([]);
+  const [activeQuestionMode, setActiveQuestionMode] =
+    useState<QuestionMode>("host_paced");
   const [responses, setResponses] = useState<ActivityResponse[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadedForKey, setLoadedForKey] = useState("");
@@ -76,7 +81,7 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
           supabase
             .from("sessions")
             .select(
-              "id, title, room_code, status, current_activity_id, current_room_run_id",
+              "id, title, room_code, status, question_mode, current_activity_id, current_room_run_id",
             )
             .eq("id", workshopId)
             .maybeSingle(),
@@ -99,8 +104,29 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
           throw new Error("Workshop not found or you do not have access.");
         }
 
+        let questionMode = workshopResult.data.question_mode;
+        if (
+          workshopResult.data.status === "live" &&
+          workshopResult.data.current_room_run_id
+        ) {
+          const roomRunResult = await supabase
+            .from("activity_room_runs")
+            .select("question_mode")
+            .eq("id", workshopResult.data.current_room_run_id)
+            .maybeSingle();
+
+          if (roomRunResult.error) {
+            throw new Error(getSupabaseErrorMessage(roomRunResult.error));
+          }
+          if (!roomRunResult.data) {
+            throw new Error("The current room's pacing mode was not found.");
+          }
+          questionMode = roomRunResult.data.question_mode;
+        }
+
         if (isMounted) {
           setWorkshop(workshopResult.data);
+          setActiveQuestionMode(questionMode);
           setActivities(activityResult.data);
           setLoadedForKey(loadKey);
         }
@@ -382,7 +408,9 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
             <section className="flex flex-col gap-5">
               <div>
                 <p className="text-sm font-semibold uppercase tracking-wide text-blue-700">
-                  Question {currentActivity.order_index} of {activities.length}
+                  {activeQuestionMode === "self_paced"
+                    ? "All questions are open"
+                    : `Question ${currentActivity.order_index} of ${activities.length}`}
                 </p>
                 <p className="mt-2 text-gray-700">
                   {participantCountError ||
@@ -393,13 +421,29 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
                         } joined`)}
                 </p>
               </div>
-              <ActivityResponseSummary
-                activity={currentActivity}
-                responses={currentActivityResponses}
-              />
+              {activeQuestionMode === "self_paced" ? (
+                activities.map((activity) => (
+                  <ActivityResponseSummary
+                    activity={activity}
+                    key={activity.id}
+                    responses={responses.filter(
+                      (response) => response.activity_id === activity.id,
+                    )}
+                  />
+                ))
+              ) : (
+                <ActivityResponseSummary
+                  activity={currentActivity}
+                  responses={currentActivityResponses}
+                />
+              )}
             </section>
             <div className="flex flex-wrap items-center gap-3">
-              {nextActivity ? (
+              {activeQuestionMode === "self_paced" ? (
+                <p className="mr-auto text-sm font-semibold text-gray-700">
+                  Participants can answer questions in any order.
+                </p>
+              ) : nextActivity ? (
                 <button
                   className="rounded-md bg-blue-700 px-5 py-3 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
                   disabled={isActionPending}
