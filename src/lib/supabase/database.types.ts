@@ -165,6 +165,42 @@ export type Database = {
         };
         Relationships: [];
       };
+      room_run_summaries: {
+        Row: {
+          room_run_id: string;
+          status: "pending" | "ready" | "failed";
+          summary_json: Json | null;
+          error_message: string | null;
+          model: string | null;
+          response_count: number;
+          participant_count: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          room_run_id: string;
+          status: "pending" | "ready" | "failed";
+          summary_json?: Json | null;
+          error_message?: string | null;
+          model?: string | null;
+          response_count?: number;
+          participant_count?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          room_run_id?: string;
+          status?: "pending" | "ready" | "failed";
+          summary_json?: Json | null;
+          error_message?: string | null;
+          model?: string | null;
+          response_count?: number;
+          participant_count?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: { [_ in never]: never };
     Functions: {

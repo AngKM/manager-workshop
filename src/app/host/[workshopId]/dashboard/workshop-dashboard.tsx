@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import ActivityResponseSummary from "@/components/activity-response-summary";
+import RoomSummary from "@/components/room-summary";
 import type { Json } from "@/lib/supabase/database.types";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
@@ -402,6 +403,16 @@ export default function WorkshopDashboard({
           </p>
         )}
       </section>
+
+      {selectedRun && !isLoadingResults && !currentResultsError && (
+        <RoomSummary
+          currentResponseCount={totalResponses}
+          key={selectedRun.id}
+          roomRunId={selectedRun.id}
+          runEndedAt={selectedRun.ended_at}
+          runStatus={selectedRun.status}
+        />
+      )}
 
       {selectedRun && (
         <div className="flex flex-col gap-8">

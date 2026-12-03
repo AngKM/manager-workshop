@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import ActivityResponseSummary from "@/components/activity-response-summary";
+import { requestRoomSummary } from "@/lib/request-room-summary";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/supabase/database.types";
 import { getSupabaseErrorMessage } from "@/lib/supabase/errors";
@@ -263,6 +264,16 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
         throw new Error(getSupabaseErrorMessage(error));
       }
 
+      // Kick off the AI summary for this room run (host-paced or self-paced).
+      // It runs on the server and is stored, so the host can leave this page;
+      // the dashboard shows progress and retries if this request is lost.
+      const endedRunId = workshop?.current_room_run_id;
+      if (endedRunId) {
+        void requestRoomSummary(endedRunId, { keepalive: true }).catch(
+          () => undefined,
+        );
+      }
+
       setWorkshop((current) =>
         current
           ? {
@@ -272,7 +283,9 @@ export default function HostRoom({ workshopId }: { workshopId: string }) {
             }
           : current,
       );
-      setMessage("Room ended. Its results are saved separately.");
+      setMessage(
+        "Room ended. Its results are saved separately, and an AI summary with next steps is being prepared on the analysis dashboard.",
+      );
     } catch (error) {
       setMessage(
         error instanceof Error ? error.message : "Could not end the room.",

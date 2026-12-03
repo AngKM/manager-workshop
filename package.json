@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "simulate": "node mock-participants/simulate.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
